@@ -1,0 +1,8 @@
+[package]
+name = "fullahead"
+version = "0.1.0"
+edition = "2024"
+description = "Full system performance monitor — CPU, GPU, RAM"
+license = "MIT"
+
+[dependencies]
