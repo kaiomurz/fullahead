@@ -6,3 +6,12 @@ description = "Full system performance monitor — CPU, GPU, RAM"
 license = "MIT"
 
 [dependencies]
+clap = { version = "4", features = ["derive"] }
+sysinfo = "0.30"
+rayon = "1"
+wgpu = "0.20"
+indicatif = "0.17"
+ndarray = "0.16"
+rand = "0.8"
+pollster = "0.3"
+bytemuck = { version = "1", features = ["derive"] }
