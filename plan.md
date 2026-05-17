@@ -9,7 +9,7 @@
 1. Update `Cargo.toml` with all dependencies: `clap` (v4 derive), `sysinfo`, `rayon`, `wgpu`, `indicatif`, `ndarray`, `rand`, `pollster`, `bytemuck`.
 2. Create the source file skeleton (empty modules, compile-checked):
    - `src/cli.rs`, `src/hardware.rs`, `src/progress.rs`
-   - `src/matrix/mod.rs`, `src/matrix/gpu.rs`
+   - `src/matrix/mod.rs`, `src/matrix/common.rs`, `src/matrix/gpu.rs`
    - `src/benchmark/mod.rs`, `src/benchmark/single_core.rs`, `src/benchmark/multi_core.rs`, `src/benchmark/gpu.rs`
    - `src/shaders/matmul.wgsl`
 3. Update `src/main.rs` to declare all modules.
@@ -32,11 +32,8 @@
 
 ## Phase 3 — Matrix Sizing & CPU Matmul
 
-6. In `src/matrix/mod.rs`:
-   - Constants `N_SINGLE: usize = 128` and `N_MULTI: usize = 512` for cache-bound modes.
-   - `target_size_for_ram(available_bytes: u64) -> usize` — N where 3×N²×4 bytes ≈ 80% of available RAM.
-   - `bench_cpu(n, seed, num_threads) -> Duration` — seeded ndarray `.dot()` with a rayon thread-pool of the given size (1 or all cores).
-   - Add `rand` for seeded matrix generation.
+6. In `src/matrix/common.rs`: constants `N_SINGLE: usize = 128` and `N_MULTI: usize = 512`; `target_size_for_ram(available_bytes: u64) -> usize` — N where 3×N²×4 bytes ≈ 80% of available RAM; `seeded_matrix(n, seed) -> Array2<f32>` shared by CPU and GPU paths; `bench_cpu(n, seed, num_threads) -> Duration` — seeded ndarray `.dot()` with a rayon thread-pool.
+   `src/matrix/mod.rs` is a thin entrypoint that declares `common` and `gpu`.
 
 **Verify:** Unit test: small-N matmul returns `Duration > 0`.
 
@@ -48,7 +45,7 @@
 8. In `src/matrix/gpu.rs`:
    - `GpuContext` struct: holds `Device`, `Queue`, compiled pipeline.
    - `GpuContext::new(adapter)` — async init via `pollster::block_on`.
-   - `gpu_matmul(ctx, a, b, n, k, m) -> Duration` — upload → dispatch → readback → return wall time.
+   - - `gpu_matmul(ctx, a, b) -> Duration` — upload → dispatch → readback → return wall time. Dimensions are derived from `a.shape()` and `b.shape()`.
    - `gpu_matmul_streaming(ctx, n_full, tile_rows, rayon_pool)` — tiles A rows, overlaps rayon tile prep with GPU dispatch to implement mode 6 out-of-core streaming.
 
 **Verify:** Small GPU matmul (N=64) runs without wgpu validation errors.
@@ -57,10 +54,10 @@
 
 ## Phase 5 — Benchmark Runners
 
-9. `src/benchmark/single_core.rs` — `run(hw, ram_stress, seed, mp) -> BenchResult`: uses N=128 (no stress) or `target_size_for_ram` (stress), pins to 1 rayon thread, returns GFLOPS.
+9. `src/benchmark/single_core.rs` — `run(hw, ram_stress, seed) -> BenchResult`: uses N=128 (no stress) or `target_size_for_ram` (stress), pins to 1 rayon thread, returns GFLOPS.
 10. `src/benchmark/multi_core.rs` — same structure, uses N=512 (no stress) or `target_size_for_ram` (stress), uses full rayon global pool.
-11. `src/benchmark/gpu.rs` — `run(hw, gpu_ctx, ram_stress, seed, mp) -> BenchResult`: routes to direct `gpu_matmul` (no-stress) or `gpu_matmul_streaming` (RAM stress).
-12. `src/benchmark/mod.rs` — `BenchResult { label, matrix_size, duration, gflops }` + `Display`. GFLOPS = 2×N³ / seconds.
+11. `src/benchmark/gpu.rs` — `run(gpu_ctx, ram_stress, seed) -> BenchResult`: routes to direct `gpu_matmul` (no-stress) or `gpu_matmul_streaming` (RAM stress).
+   Benchmark runners are pure computation — no progress bar dependency. Spinners are owned and driven by the caller in `main.rs`.
 
 **Verify:** `cargo run -- --single-core` prints a result row.
 
@@ -83,7 +80,8 @@
 | `src/main.rs`                  | Entry, orchestration                                  |
 | `src/cli.rs`                   | clap CLI                                              |
 | `src/hardware.rs`              | HardwareInfo discovery & display                      |
-| `src/matrix/mod.rs`            | CPU matmul, fixed N constants, RAM sizing, seeded RNG |
+| `src/matrix/mod.rs`            | Thin entrypoint: declares submodules                  |
+| `src/matrix/common.rs`         | N constants, RAM sizing, `seeded_matrix`, `bench_cpu` |
 | `src/matrix/gpu.rs`            | GpuContext, gpu_matmul, streaming                     |
 | `src/benchmark/mod.rs`         | BenchResult, GFLOPS calc                              |
 | `src/benchmark/single_core.rs` | Modes 1 & 4                                           |
