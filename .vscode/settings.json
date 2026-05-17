@@ -1,4 +1,5 @@
 {
+    "rust-analyzer.cargo.features": [],
     "workbench.colorCustomizations": {
         "activityBar.activeBackground": "#ab307e",
         "activityBar.background": "#ab307e",
