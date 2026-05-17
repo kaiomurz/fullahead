@@ -1,8 +1,8 @@
+mod benchmark;
 mod cli;
 mod hardware;
-mod progress;
 mod matrix;
-mod benchmark;
+mod progress;
 
 use clap::Parser;
 

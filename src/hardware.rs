@@ -1,16 +1,11 @@
 use std::fmt;
 use sysinfo::System;
 
-const L2_FALLBACK: u64 = 256 * 1024; // 256 KB
-const L3_FALLBACK: u64 = 8 * 1024 * 1024; // 8 MB
-
 pub struct HardwareInfo {
     pub cpu_name: String,
     pub logical_cores: usize,
     pub total_ram: u64,
     pub available_ram: u64,
-    pub l2_cache: u64,
-    pub l3_cache: u64,
     pub gpu_name: String,
     pub gpu_backend: String,
 }
@@ -30,10 +25,6 @@ impl HardwareInfo {
         let total_ram = sys.total_memory();
         let available_ram = sys.available_memory();
 
-        // sysinfo 0.30 doesn't expose cache sizes; use heuristics.
-        let l2_cache = L2_FALLBACK;
-        let l3_cache = L3_FALLBACK;
-
         let (gpu_name, gpu_backend) = Self::query_gpu();
 
         HardwareInfo {
@@ -41,8 +32,6 @@ impl HardwareInfo {
             logical_cores,
             total_ram,
             available_ram,
-            l2_cache,
-            l3_cache,
             gpu_name,
             gpu_backend,
         }
@@ -90,16 +79,6 @@ impl fmt::Display for HardwareInfo {
             f,
             "  Available RAM  : {}",
             bytes_to_human(self.available_ram)
-        )?;
-        writeln!(
-            f,
-            "  L2 cache       : {} (heuristic)",
-            bytes_to_human(self.l2_cache)
-        )?;
-        writeln!(
-            f,
-            "  L3 cache       : {} (heuristic)",
-            bytes_to_human(self.l3_cache)
         )?;
         writeln!(f, "  GPU            : {}", self.gpu_name)?;
         write!(f, "  GPU backend    : {}", self.gpu_backend)

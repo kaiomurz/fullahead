@@ -1,6 +1,6 @@
 # Plan: fullahead Hardware Benchmarking CLI Tool
 
-> **TL;DR:** The repo is a blank stub (Hello World + empty deps). Build all 6 benchmark modes from scratch using ndarray for CPU matmul, wgpu+WGSL for GPU, rayon for parallelism, clap for CLI, indicatif for progress bars, and sysinfo for hardware discovery. Six phases, each independently verifiable with `cargo build`.
+> **TL;DR:** The repo is a blank stub (Hello World + empty deps). Build all 6 benchmark modes from scratch using ndarray for CPU matmul, wgpu+WGSL for GPU, rayon for parallelism, clap for CLI, indicatif for progress bars, and sysinfo for hardware discovery. Targets Windows, macOS, and Linux. Six phases, each independently verifiable with `cargo build`.
 
 ---
 
@@ -24,7 +24,7 @@
 5. Implement `src/hardware.rs` — `HardwareInfo` struct + `Display`:
    - CPU name, logical core count, total/available RAM via `sysinfo::System`.
    - GPU adapter name and backend via wgpu adapter enumeration.
-   - L2/L3 cache sizes from sysinfo if available, otherwise fall back to 256 KB / 8 MB heuristics.
+   - No cache detection; fixed conservative matrix sizes are used instead (see Phase 3).
 
 **Verify:** Binary prints hardware summary block on startup.
 
@@ -33,10 +33,9 @@
 ## Phase 3 — Matrix Sizing & CPU Matmul
 
 6. In `src/matrix/mod.rs`:
-   - `target_size_for_cache(cache_bytes) -> usize` — N where 3×N²×4 bytes fits in cache.
-   - `target_size_for_ram(ram_bytes) -> usize` — same for 80% of total RAM.
-   - `bench_single_core_cache(n, seed) -> Duration` — seeded ndarray `.dot()`, 1 rayon thread.
-   - `bench_multi_core_cache(n, seed) -> Duration` — same using full rayon pool.
+   - Constants `N_SINGLE: usize = 128` and `N_MULTI: usize = 512` for cache-bound modes.
+   - `target_size_for_ram(available_bytes: u64) -> usize` — N where 3×N²×4 bytes ≈ 80% of available RAM.
+   - `bench_cpu(n, seed, num_threads) -> Duration` — seeded ndarray `.dot()` with a rayon thread-pool of the given size (1 or all cores).
    - Add `rand` for seeded matrix generation.
 
 **Verify:** Unit test: small-N matmul returns `Duration > 0`.
@@ -58,8 +57,8 @@
 
 ## Phase 5 — Benchmark Runners
 
-9. `src/benchmark/single_core.rs` — `run(hw, ram_stress, seed, mp) -> BenchResult`: sizes matrix for L2/L3 or 80% RAM, pins to 1 rayon thread, returns GFLOPS.
-10. `src/benchmark/multi_core.rs` — same structure, uses full rayon global pool.
+9. `src/benchmark/single_core.rs` — `run(hw, ram_stress, seed, mp) -> BenchResult`: uses N=128 (no stress) or `target_size_for_ram` (stress), pins to 1 rayon thread, returns GFLOPS.
+10. `src/benchmark/multi_core.rs` — same structure, uses N=512 (no stress) or `target_size_for_ram` (stress), uses full rayon global pool.
 11. `src/benchmark/gpu.rs` — `run(hw, gpu_ctx, ram_stress, seed, mp) -> BenchResult`: routes to direct `gpu_matmul` (no-stress) or `gpu_matmul_streaming` (RAM stress).
 12. `src/benchmark/mod.rs` — `BenchResult { label, matrix_size, duration, gflops }` + `Display`. GFLOPS = 2×N³ / seconds.
 
@@ -78,20 +77,20 @@
 
 ## Relevant Files
 
-| File                           | Role                                  |
-| ------------------------------ | ------------------------------------- |
-| `Cargo.toml`                   | Add all deps                          |
-| `src/main.rs`                  | Entry, orchestration                  |
-| `src/cli.rs`                   | clap CLI                              |
-| `src/hardware.rs`              | HardwareInfo discovery & display      |
-| `src/matrix/mod.rs`            | CPU matmul, matrix sizing, seeded RNG |
-| `src/matrix/gpu.rs`            | GpuContext, gpu_matmul, streaming     |
-| `src/benchmark/mod.rs`         | BenchResult, GFLOPS calc              |
-| `src/benchmark/single_core.rs` | Modes 1 & 4                           |
-| `src/benchmark/multi_core.rs`  | Modes 2 & 5                           |
-| `src/benchmark/gpu.rs`         | Modes 3 & 6                           |
-| `src/progress.rs`              | indicatif helpers                     |
-| `src/shaders/matmul.wgsl`      | WGSL tiled compute shader             |
+| File                           | Role                                                  |
+| ------------------------------ | ----------------------------------------------------- |
+| `Cargo.toml`                   | Add all deps                                          |
+| `src/main.rs`                  | Entry, orchestration                                  |
+| `src/cli.rs`                   | clap CLI                                              |
+| `src/hardware.rs`              | HardwareInfo discovery & display                      |
+| `src/matrix/mod.rs`            | CPU matmul, fixed N constants, RAM sizing, seeded RNG |
+| `src/matrix/gpu.rs`            | GpuContext, gpu_matmul, streaming                     |
+| `src/benchmark/mod.rs`         | BenchResult, GFLOPS calc                              |
+| `src/benchmark/single_core.rs` | Modes 1 & 4                                           |
+| `src/benchmark/multi_core.rs`  | Modes 2 & 5                                           |
+| `src/benchmark/gpu.rs`         | Modes 3 & 6                                           |
+| `src/progress.rs`              | indicatif helpers                                     |
+| `src/shaders/matmul.wgsl`      | WGSL tiled compute shader                             |
 
 ---
 

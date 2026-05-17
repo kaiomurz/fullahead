@@ -14,22 +14,22 @@ A highly portable, cross-platform command-line tool written in Rust to benchmark
 The CLI supports running all tests by default, or any combination of the following six benchmark modes:
 
 1. **Single-core CPU (no RAM stress):**
-	- Matrix fits in L2/L3 cache
+	- Fixed N=128 matrix (~192 KB total), fits in any L2 ≥ 256 KB
 	- 1 thread, measures pure single-core IPC/clock speed
 2. **Multi-core CPU (no RAM stress):**
-	- Matrix fits in L3 cache
+	- Fixed N=512 matrix (~3 MB total), fits in any L3 ≥ 4 MB
 	- All logical cores, measures multithreading efficiency
 3. **Multi-core CPU + GPU (no RAM stress):**
-	- Matrix fits in L3 cache/VRAM
+	- Fixed N=512 matrix (~3 MB total), fits in any L3/VRAM
 	- All logical cores + GPU, measures CPU-GPU coordination
 4. **Single-core CPU (RAM stress):**
-	- Matrix targets ~80% of system RAM
+	- N sized so 3 × N² × 4 bytes ≈ 80% of available RAM
 	- 1 thread, stresses memory bus
 5. **Multi-core CPU (RAM stress):**
-	- Matrix targets ~80% of system RAM
+	- N sized so 3 × N² × 4 bytes ≈ 80% of available RAM
 	- All logical cores, stresses memory bus
 6. **Multi-core CPU + GPU (RAM stress):**
-	- Matrix exceeds VRAM, fits in ~80% of system RAM
+	- N sized so 3 × N² × 4 bytes ≈ 80% of available RAM; exceeds VRAM
 	- Out-of-core, multi-threaded streaming from RAM to GPU
 
 ### CLI Flags
@@ -47,7 +47,7 @@ The CLI supports running all tests by default, or any combination of the followi
 	- Dynamically determine tile/chunk size based on VRAM and PCIe bandwidth.
 	- Use multi-threading (rayon) to overlap CPU, memory, and GPU work.
 - **Hardware Discovery:**
-	- Print a hardware summary (CPU, RAM, GPU, VRAM) at the start of the run.
+	- Print a hardware summary (CPU name, logical core count, total/available RAM, GPU name and backend) at the start of the run. Cache sizes are not detected; fixed conservative matrix sizes are used instead.
 	- Results are printed below the hardware summary.
 - **Error Handling:**
 	- Print a clear warning and skip unsupported tests, but continue running the rest.
@@ -58,7 +58,8 @@ The CLI supports running all tests by default, or any combination of the followi
 - **Threading:**
 	- Multi-core tests always use all available logical cores.
 - **Matrix Sizing:**
-	- Auto-tune matrix sizes to fit L2/L3 cache or 80% of RAM as appropriate.
+	- Use fixed conservative matrix sizes for cache-bound tests: N=128 for single-core modes (fits in any L2 ≥ 256 KB) and N=512 for multi-core/GPU modes (fits in any L3 ≥ 4 MB). No cache detection is performed.
+	- For RAM-stress modes, size N dynamically so that 3 × N² × 4 bytes ≈ 80% of available RAM at startup, using sysinfo. No cache detection is performed.
 - **Correctness:**
 	- No correctness checks; focus is on performance only.
 - **Result Persistence:**
