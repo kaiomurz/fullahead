@@ -42,6 +42,59 @@ pub fn bench_cpu(n: usize, seed: u64, num_threads: usize) -> Duration {
     })
 }
 
+/// Like `bench_cpu` but runs for `budget` seconds then extrapolates to the full N×N cost.
+///
+/// Both A and B are fully allocated so the real RAM footprint is present.
+/// Rows are computed one at a time; each row reads all of B, maintaining genuine
+/// RAM pressure.  A CHUNK of 1 row ensures the budget check fires after every
+/// row, so the actual wall time never overshoots by more than one row's worth.
+/// After the budget expires the elapsed time is scaled by `N / rows_done`, so
+/// `BenchResult::from_duration` reports the correct throughput as if the full
+/// multiply had been timed.
+///
+/// `update` is called with short stage labels ("allocating…", "benchmarking…")
+/// to allow the caller to update a progress spinner.
+pub fn bench_cpu_timed(
+    n: usize,
+    num_threads: usize,
+    budget: Duration,
+    update: impl Fn(&str),
+) -> Duration {
+    update("allocating…");
+    // Zero-fill: pages are committed by the OS lazily and faulted in on first
+    // access during the multiply, producing real RAM-bandwidth pressure.
+    let a = Array2::<f32>::zeros((n, n));
+    let b = Array2::<f32>::zeros((n, n));
+
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(num_threads)
+        .build()
+        .expect("failed to build rayon thread pool");
+
+    // Set the stage message before entering the pool so `update` is not
+    // captured by the closure (avoiding a Send requirement on the callback).
+    update("benchmarking…");
+    pool.install(|| {
+        let start = Instant::now();
+        let mut rows_done = 0usize;
+
+        while rows_done < n {
+            // Each single-row slice reads all of B → real RAM-bandwidth pressure.
+            let a_row = a.slice(ndarray::s![rows_done..rows_done + 1, ..]);
+            let _c_row = a_row.dot(&b);
+            rows_done += 1;
+            if start.elapsed() >= budget {
+                break;
+            }
+        }
+
+        let elapsed = start.elapsed();
+        // Scale back to the equivalent full-N time at the observed throughput.
+        let scale = n as f64 / rows_done as f64;
+        Duration::from_secs_f64(elapsed.as_secs_f64() * scale)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -248,17 +248,24 @@ pub fn gpu_matmul(ctx: &GpuContext, a: &Array2<f32>, b: &Array2<f32>) -> Duratio
 /// generation (via `rayon_pool`) with GPU dispatch.
 ///
 /// B is kept resident on the GPU for the entire run; A is streamed in
-/// `tile_rows`-row chunks.  Returns total wall time.
+/// `tile_rows`-row chunks.  Stops after `budget` has elapsed and returns a
+/// duration extrapolated to the full N×N cost at the observed throughput.
+///
+/// `update` is called with stage labels ("uploading B…", "benchmarking tiles…")
+/// so the caller can update a progress spinner.
 pub fn gpu_matmul_streaming(
     ctx: &GpuContext,
     n_full: usize,
     tile_rows: usize,
     rayon_pool: &ThreadPool,
     seed: u64,
+    budget: Duration,
+    update: impl Fn(&str),
 ) -> Duration {
     let num_tiles = (n_full + tile_rows - 1) / tile_rows;
 
     // Upload B once and keep it on the GPU for all tiles.
+    update("uploading B to GPU…");
     let b_flat = make_tile(n_full, n_full, seed.wrapping_add(1));
     let buf_b = ctx
         .device
@@ -296,7 +303,9 @@ pub fn gpu_matmul_streaming(
         });
     }
 
+    update("benchmarking tiles…");
     let start = Instant::now();
+    let mut tiles_done = 0usize;
 
     for tile_idx in 0..num_tiles {
         let actual_rows = tile_rows.min(n_full - tile_idx * tile_rows);
@@ -378,9 +387,16 @@ pub fn gpu_matmul_streaming(
         encoder.copy_buffer_to_buffer(&buf_c, 0, &buf_readback, 0, tile_bytes);
         ctx.queue.submit(std::iter::once(encoder.finish()));
         let _ = ctx.device.poll(wgpu::Maintain::Wait);
+        tiles_done += 1;
+        if start.elapsed() >= budget {
+            break;
+        }
     }
 
-    start.elapsed()
+    let elapsed = start.elapsed();
+    // Scale to what the full N×N would take at the same per-tile throughput.
+    let scale = num_tiles as f64 / tiles_done as f64;
+    Duration::from_secs_f64(elapsed.as_secs_f64() * scale)
 }
 
 // ──────────────────────────────── Tests ───────────────────────────────────
