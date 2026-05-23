@@ -21,17 +21,17 @@ pub fn run(hw: &HardwareInfo, ram_stress: bool, seed: u64, update: impl Fn(&str)
         N_SINGLE
     };
 
-    let duration = if ram_stress {
-        bench_cpu_timed(n, 1, STRESS_BUDGET, |stage| {
-            update(&format!("single-core (RAM stress) — {stage}"))
-        })
-    } else {
-        bench_cpu(n, seed, 1)
-    };
     let label = if ram_stress {
         "single-core (RAM stress)"
     } else {
         "single-core"
     };
-    BenchResult::from_duration(label, n, duration)
+    if ram_stress {
+        let (elapsed, gflops) = bench_cpu_timed(n, 1, STRESS_BUDGET, |stage| {
+            update(&format!("single-core (RAM stress) — {stage}"))
+        });
+        BenchResult::new(label, n, elapsed, gflops)
+    } else {
+        BenchResult::from_duration(label, n, bench_cpu(n, seed, 1))
+    }
 }

@@ -59,7 +59,7 @@ pub fn bench_cpu_timed(
     num_threads: usize,
     budget: Duration,
     update: impl Fn(&str),
-) -> Duration {
+) -> (Duration, f64) {
     update("allocating…");
     // Zero-fill: pages are committed by the OS lazily and faulted in on first
     // access during the multiply, producing real RAM-bandwidth pressure.
@@ -89,9 +89,10 @@ pub fn bench_cpu_timed(
         }
 
         let elapsed = start.elapsed();
-        // Scale back to the equivalent full-N time at the observed throughput.
-        let scale = n as f64 / rows_done as f64;
-        Duration::from_secs_f64(elapsed.as_secs_f64() * scale)
+        // GFLOPS from actual measured work: 2 × rows_done × N² FLOPs / elapsed.
+        // This is the true observed throughput — no extrapolation needed.
+        let gflops = 2.0 * rows_done as f64 * (n as f64).powi(2) / elapsed.as_secs_f64() / 1e9;
+        (elapsed, gflops)
     })
 }
 

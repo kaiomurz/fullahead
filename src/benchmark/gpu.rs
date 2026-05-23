@@ -5,14 +5,15 @@ use crate::hardware::HardwareInfo;
 use crate::matrix::common::{N_MULTI, seeded_matrix, target_size_for_ram};
 use crate::matrix::gpu::{GpuContext, gpu_matmul, gpu_matmul_streaming};
 
-/// Tile height used for out-of-core GPU streaming (RAM-stress mode).
-const STREAM_TILE_ROWS: usize = 64;
+/// Square tile side used for GPU streaming (RAM-stress mode).
+/// Each dispatch transfers 2 × TILE × N × 4 bytes (~5.6 MB at TILE=64, N=23 000).
+const STREAM_TILE_SIZE: usize = 64;
 
 /// Run the GPU benchmark.
 ///
 /// - Normal mode   : single `gpu_matmul` call with N = `N_MULTI`.
-/// - RAM-stress mode: `gpu_matmul_streaming` with N ≈ 80% of available RAM,
-///                   tiles of `STREAM_TILE_ROWS` rows, using a dedicated rayon pool.
+/// - RAM-stress mode: `gpu_matmul_streaming` tiles both A and B so no single
+///                   upload exceeds a few MB, avoiding a multi-GiB PCIe stall.
 pub fn run(
     gpu_ctx: &GpuContext,
     hw: &HardwareInfo,
@@ -22,20 +23,15 @@ pub fn run(
 ) -> BenchResult {
     if ram_stress {
         let n = target_size_for_ram(hw.available_ram);
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(hw.logical_cores)
-            .build()
-            .expect("failed to build rayon pool for GPU streaming");
-        let duration = gpu_matmul_streaming(
+        let (elapsed, gflops) = gpu_matmul_streaming(
             gpu_ctx,
             n,
-            STREAM_TILE_ROWS,
-            &pool,
+            STREAM_TILE_SIZE,
             seed,
             Duration::from_secs(10),
             |stage| update(&format!("gpu (RAM stress) — {stage}")),
         );
-        BenchResult::from_duration("gpu (RAM stress)", n, duration)
+        BenchResult::new("gpu (RAM stress)", n, elapsed, gflops)
     } else {
         let n = N_MULTI;
         let a = seeded_matrix(n, seed);

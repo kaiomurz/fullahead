@@ -109,10 +109,10 @@ fn main() {
 
     println!("\n=== Benchmark Results ===");
     println!(
-        "  {:<26} {:<8} {:>10}   {:>12}",
+        "  {:<26}  {:<8}  {:>12}  {:>14}",
         "Mode", "N", "Time (s)", "GFLOPS"
     );
-    println!("  {}", "-".repeat(62));
+    println!("  {}", "-".repeat(68));
     for r in &results {
         println!("{r}");
     }

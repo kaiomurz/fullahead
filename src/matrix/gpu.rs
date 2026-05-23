@@ -4,7 +4,6 @@ use bytemuck::{Pod, Zeroable};
 use ndarray::Array2;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
-use rayon::ThreadPool;
 use wgpu::util::DeviceExt;
 
 const TILE_SIZE: u32 = 16;
@@ -244,159 +243,160 @@ pub fn gpu_matmul(ctx: &GpuContext, a: &Array2<f32>, b: &Array2<f32>) -> Duratio
     start.elapsed()
 }
 
-/// Stream a large N×N matmul through GPU in row-tiles, overlapping CPU tile
-/// generation (via `rayon_pool`) with GPU dispatch.
+/// Stream a large N×N matmul through GPU using square (T×T) output tiles.
 ///
-/// B is kept resident on the GPU for the entire run; A is streamed in
-/// `tile_rows`-row chunks.  Stops after `budget` has elapsed and returns a
-/// duration extrapolated to the full N×N cost at the observed throughput.
+/// Both A and B are tiled: each dispatch computes
+///   A_tile (T×N) × B_tile (N×T) → C_tile (T×T)
+/// where T = `tile_size`.  This avoids any single large upload — each
+/// iteration transfers only 2 × T×N × 4 bytes (~5.6 MB per tile at T=64,
+/// N=23 000) rather than a multi-gigabyte full-B matrix over PCIe.
 ///
-/// `update` is called with stage labels ("uploading B…", "benchmarking tiles…")
-/// so the caller can update a progress spinner.
+/// FLOP accounting is consistent with a full N×N multiply:
+///   (N/T)² tiles × 2T²N FLOPs/tile = 2N³ total FLOPs
+///
+/// Stops after `budget` and returns `(actual_elapsed, gflops)` computed from
+/// the tiles that were actually dispatched — no extrapolation in the return value.
+///
+/// `update` is called with stage labels so the caller can update a spinner.
 pub fn gpu_matmul_streaming(
     ctx: &GpuContext,
     n_full: usize,
-    tile_rows: usize,
-    rayon_pool: &ThreadPool,
+    tile_size: usize,
     seed: u64,
     budget: Duration,
     update: impl Fn(&str),
-) -> Duration {
-    let num_tiles = (n_full + tile_rows - 1) / tile_rows;
+) -> (Duration, f64) {
+    // n_full is a multiple of tile_size (guaranteed by target_size_for_ram rounding to 64).
+    let num_tiles_per_dim = (n_full + tile_size - 1) / tile_size;
+    let total_tiles = num_tiles_per_dim * num_tiles_per_dim;
 
-    // Upload B once and keep it on the GPU for all tiles.
-    update("uploading B to GPU…");
-    let b_flat = make_tile(n_full, n_full, seed.wrapping_add(1));
-    let buf_b = ctx
-        .device
-        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("B_full"),
-            contents: bytemuck::cast_slice(&b_flat),
-            usage: wgpu::BufferUsages::STORAGE,
-        });
-    drop(b_flat);
-
-    // Pre-allocate C / readback at max tile size (reused each iteration).
-    let max_tile_bytes = (tile_rows * n_full * std::mem::size_of::<f32>()) as u64;
+    // C tile is small (tile_size × tile_size); pre-allocate once and reuse.
+    let c_bytes = (tile_size * tile_size * std::mem::size_of::<f32>()) as u64;
     let buf_c = ctx.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("C_tile"),
-        size: max_tile_bytes,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        size: c_bytes,
+        usage: wgpu::BufferUsages::STORAGE,
         mapped_at_creation: false,
     });
-    let buf_readback = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("C_readback"),
-        size: max_tile_bytes,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-
-    // Channel with capacity 1 keeps the rayon producer at most one tile ahead.
-    let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<f32>>(1);
-
-    // Kick off generation of tile 0 before starting the clock.
-    {
-        let rows0 = tile_rows.min(n_full);
-        let tx0 = tx.clone();
-        rayon_pool.spawn(move || {
-            let _ = tx0.send(make_tile(rows0, n_full, seed));
-        });
-    }
 
     update("benchmarking tiles…");
     let start = Instant::now();
     let mut tiles_done = 0usize;
 
-    for tile_idx in 0..num_tiles {
-        let actual_rows = tile_rows.min(n_full - tile_idx * tile_rows);
-        let tile_bytes = (actual_rows * n_full * std::mem::size_of::<f32>()) as u64;
+    'outer: for row in 0..num_tiles_per_dim {
+        for col in 0..num_tiles_per_dim {
+            let actual_tile_rows = tile_size.min(n_full - row * tile_size);
+            let actual_tile_cols = tile_size.min(n_full - col * tile_size);
 
-        // Receive the tile prepared by rayon (blocks briefly if not ready yet).
-        let tile_data = rx.recv().expect("tile generator closed prematurely");
+            // A tile: actual_tile_rows × n_full  (~5.6 MB at T=64, N=23 000)
+            // B tile: n_full × actual_tile_cols  (~5.6 MB)
+            let a_flat = make_tile(actual_tile_rows, n_full, seed.wrapping_add(row as u64));
+            let b_flat = make_tile(
+                n_full,
+                actual_tile_cols,
+                seed.wrapping_add(num_tiles_per_dim as u64 + col as u64),
+            );
 
-        // While we upload + dispatch current tile, rayon prepares the next one.
-        if tile_idx + 1 < num_tiles {
-            let next_rows = tile_rows.min(n_full - (tile_idx + 1) * tile_rows);
-            let next_seed = seed.wrapping_add(tile_idx as u64 + 2);
-            let tx_next = tx.clone();
-            rayon_pool.spawn(move || {
-                let _ = tx_next.send(make_tile(next_rows, n_full, next_seed));
-            });
-        }
+            let buf_a = ctx
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("A_tile"),
+                    contents: bytemuck::cast_slice(&a_flat),
+                    usage: wgpu::BufferUsages::STORAGE,
+                });
+            let buf_b = ctx
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("B_tile"),
+                    contents: bytemuck::cast_slice(&b_flat),
+                    usage: wgpu::BufferUsages::STORAGE,
+                });
 
-        let buf_a = ctx
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("A_tile"),
-                contents: bytemuck::cast_slice(&tile_data),
-                usage: wgpu::BufferUsages::STORAGE,
-            });
-        let dims = Dims {
-            m: actual_rows as u32,
-            n: n_full as u32,
-            k: n_full as u32,
-            _pad: 0,
-        };
-        let buf_dims = ctx
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("dims"),
-                contents: bytemuck::bytes_of(&dims),
-                usage: wgpu::BufferUsages::UNIFORM,
+            let dims = Dims {
+                m: actual_tile_rows as u32,
+                n: actual_tile_cols as u32,
+                k: n_full as u32,
+                _pad: 0,
+            };
+            let buf_dims = ctx
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("dims"),
+                    contents: bytemuck::bytes_of(&dims),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                });
+
+            // Resize buf_c if this is a partial tile (edge of matrix).
+            let this_c_bytes =
+                (actual_tile_rows * actual_tile_cols * std::mem::size_of::<f32>()) as u64;
+            let active_buf_c = if this_c_bytes == c_bytes {
+                &buf_c
+            } else {
+                // Edge tile: allocate a correctly-sized buffer just for this dispatch.
+                &ctx.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("C_tile_edge"),
+                    size: this_c_bytes,
+                    usage: wgpu::BufferUsages::STORAGE,
+                    mapped_at_creation: false,
+                })
+            };
+
+            let bind_group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("matmul_bg_tile"),
+                layout: &ctx.bind_group_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: buf_a.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: buf_b.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: active_buf_c.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: buf_dims.as_entire_binding(),
+                    },
+                ],
             });
 
-        let bind_group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("matmul_bg_tile"),
-            layout: &ctx.bind_group_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: buf_a.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: buf_b.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: buf_c.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: buf_dims.as_entire_binding(),
-                },
-            ],
-        });
+            let mut encoder = ctx
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("tile_enc"),
+                });
+            {
+                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("tile_pass"),
+                    timestamp_writes: None,
+                });
+                pass.set_pipeline(&ctx.pipeline);
+                pass.set_bind_group(0, &bind_group, &[]);
+                let wg_x = (actual_tile_cols as u32 + TILE_SIZE - 1) / TILE_SIZE;
+                let wg_y = (actual_tile_rows as u32 + TILE_SIZE - 1) / TILE_SIZE;
+                pass.dispatch_workgroups(wg_x, wg_y, 1);
+            }
+            ctx.queue.submit(std::iter::once(encoder.finish()));
+            let _ = ctx.device.poll(wgpu::Maintain::Wait);
 
-        let mut encoder = ctx
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("tile_enc"),
-            });
-        {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("tile_pass"),
-                timestamp_writes: None,
-            });
-            pass.set_pipeline(&ctx.pipeline);
-            pass.set_bind_group(0, &bind_group, &[]);
-            let wg_x = (n_full as u32 + TILE_SIZE - 1) / TILE_SIZE;
-            let wg_y = (actual_rows as u32 + TILE_SIZE - 1) / TILE_SIZE;
-            pass.dispatch_workgroups(wg_x, wg_y, 1);
-        }
-        encoder.copy_buffer_to_buffer(&buf_c, 0, &buf_readback, 0, tile_bytes);
-        ctx.queue.submit(std::iter::once(encoder.finish()));
-        let _ = ctx.device.poll(wgpu::Maintain::Wait);
-        tiles_done += 1;
-        if start.elapsed() >= budget {
-            break;
+            tiles_done += 1;
+            if start.elapsed() >= budget {
+                break 'outer;
+            }
         }
     }
 
     let elapsed = start.elapsed();
-    // Scale to what the full N×N would take at the same per-tile throughput.
-    let scale = num_tiles as f64 / tiles_done as f64;
-    Duration::from_secs_f64(elapsed.as_secs_f64() * scale)
+    // GFLOPS from actual measured work: each tile is A(T×N)·B(N×T) → 2T²N FLOPs.
+    let gflops = 2.0 * tiles_done as f64 * (tile_size as f64).powi(2) * n_full as f64
+        / elapsed.as_secs_f64()
+        / 1e9;
+    let _ = total_tiles; // kept for documentation; no longer used in scaling
+    (elapsed, gflops)
 }
 
 // ──────────────────────────────── Tests ───────────────────────────────────

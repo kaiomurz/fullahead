@@ -21,17 +21,17 @@ pub fn run(hw: &HardwareInfo, ram_stress: bool, seed: u64, update: impl Fn(&str)
         N_MULTI
     };
 
-    let duration = if ram_stress {
-        bench_cpu_timed(n, hw.logical_cores, STRESS_BUDGET, |stage| {
-            update(&format!("multi-core (RAM stress) — {stage}"))
-        })
-    } else {
-        bench_cpu(n, seed, hw.logical_cores)
-    };
     let label = if ram_stress {
         "multi-core (RAM stress)"
     } else {
         "multi-core"
     };
-    BenchResult::from_duration(label, n, duration)
+    if ram_stress {
+        let (elapsed, gflops) = bench_cpu_timed(n, hw.logical_cores, STRESS_BUDGET, |stage| {
+            update(&format!("multi-core (RAM stress) — {stage}"))
+        });
+        BenchResult::new(label, n, elapsed, gflops)
+    } else {
+        BenchResult::from_duration(label, n, bench_cpu(n, seed, hw.logical_cores))
+    }
 }
