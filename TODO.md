@@ -1,0 +1,4 @@
+- change benchmark to compute a score that is the inverse of the time taken
+- prompt to shut down all other apps (no, automatic, manual)
+  - shut down apps if yes
+- flag for shutdown options with no as default
