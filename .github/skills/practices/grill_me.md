@@ -4,3 +4,5 @@ Interview me relentlessly about every aspect of this requirement until we reach 
 Ask the questions one at a time.
 
 If a question can be answered by exploring the codebase, explore the codebase instead.
+
+Once you are done with this we both agree, create a 
