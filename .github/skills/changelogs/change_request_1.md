@@ -1,0 +1,4 @@
+Currently this project has a --ram_stress option that creates matrices large enough to occupy 80% of usable ram in total. I want to drop this option.
+I need to you refactor the code to eliminate everything related to that option and leave everything required to keep the rest of the cli options functioning as expected.
+I also want to add a --ram option that takes in a number. What this should result in is that the matrices created should be large enough to occupy 80% of the RAM that the number specifies. For example if the user passes --ram 10, the  matrices should be large enough to take up 8GB of RAM. 
+If no option is passed after the fullahead command, the number for --ram should be assumed to be 16. If one or more options are passed after fullahead but --ram isn't one of them, just do the normal tests without the large matrices. 
