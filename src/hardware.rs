@@ -3,6 +3,7 @@ use sysinfo::System;
 
 pub struct HardwareInfo {
     pub cpu_name: String,
+    pub physical_cores: usize,
     pub logical_cores: usize,
     pub total_ram: u64,
     pub available_ram: u64,
@@ -22,6 +23,7 @@ impl HardwareInfo {
             .unwrap_or_else(|| "Unknown CPU".to_string());
 
         let logical_cores = sys.cpus().len();
+        let physical_cores = sys.physical_core_count().unwrap_or(logical_cores);
         let total_ram = sys.total_memory();
         let available_ram = sys.available_memory();
 
@@ -29,6 +31,7 @@ impl HardwareInfo {
 
         HardwareInfo {
             cpu_name,
+            physical_cores,
             logical_cores,
             total_ram,
             available_ram,

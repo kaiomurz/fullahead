@@ -1,8 +1,7 @@
 use std::time::Duration;
 
+pub mod cpu;
 pub mod gpu;
-pub mod multi_core;
-pub mod single_core;
 
 /// Result from a single benchmark mode.
 pub struct BenchResult {

@@ -9,6 +9,9 @@ mod score;
 use clap::Parser;
 use indicatif::MultiProgress;
 
+/// Per-sample budget for the sustained CPU tests.
+const SAMPLE_SECONDS: f64 = 10.0;
+
 fn main() {
     let args = cli::Cli::parse();
     let hw = hardware::HardwareInfo::collect();
@@ -27,18 +30,18 @@ fn main() {
     // ── Determine which modes to run ────────────────────────────────────────
     //
     // Hardware-type flags: --single-core / --multi-core / --gpu
-    // Variant flag:        --ram-stress  (modifies those types, or enables all
-    //                                    three types when used alone)
-    // No flags:            run all 6 combinations
+    // Variant flag:        --ram-stress  (selects the legacy GPU stress path;
+    //                                    CPU has no stress variant)
+    // No flags:            run all CPU and GPU modes
 
     let run_all = args.run_all();
     let any_type = args.single_core || args.multi_core || args.gpu;
 
-    // When --ram-stress is the only flag, treat it as "all types, stress mode".
+    // When --ram-stress is the only flag, run the GPU stress path.
     let stress_only = args.ram_stress && !any_type && !run_all;
 
-    let type_single = run_all || args.single_core || stress_only;
-    let type_multi = run_all || args.multi_core || stress_only;
+    let type_single = run_all || args.single_core;
+    let type_multi = run_all || args.multi_core;
     let type_gpu = (run_all || args.gpu || stress_only) && gpu_ctx.is_some();
 
     let do_normal = run_all || !args.ram_stress;
@@ -47,6 +50,7 @@ fn main() {
     // ── Run benchmarks ──────────────────────────────────────────────────────
 
     let mp = MultiProgress::new();
+    let mut cpu_results: Vec<(&'static str, measure::Measured)> = Vec::new();
     let mut results: Vec<benchmark::BenchResult> = Vec::new();
 
     macro_rules! bench {
@@ -63,29 +67,29 @@ fn main() {
     }
 
     if type_single {
-        if do_normal {
-            bench!("single-core", |upd| benchmark::single_core::run(
-                &hw, false, args.seed, upd
-            ));
-        }
-        if do_stress {
-            bench!("single-core (RAM stress)", |upd| {
-                benchmark::single_core::run(&hw, true, args.seed, upd)
-            });
-        }
+        let started = std::time::Instant::now();
+        let pb = progress::make_spinner(&mp, "single-core …");
+        let m = benchmark::cpu::run(1, SAMPLE_SECONDS, |s| {
+            pb.set_message(format!("single-core — {s}"))
+        });
+        pb.finish_with_message(format!(
+            "single-core — done in {:.3} s",
+            started.elapsed().as_secs_f64()
+        ));
+        cpu_results.push(("single-core", m));
     }
 
     if type_multi {
-        if do_normal {
-            bench!("multi-core", |upd| benchmark::multi_core::run(
-                &hw, false, args.seed, upd
-            ));
-        }
-        if do_stress {
-            bench!("multi-core (RAM stress)", |upd| benchmark::multi_core::run(
-                &hw, true, args.seed, upd
-            ));
-        }
+        let started = std::time::Instant::now();
+        let pb = progress::make_spinner(&mp, "multi-core …");
+        let m = benchmark::cpu::run(hw.physical_cores, SAMPLE_SECONDS, |s| {
+            pb.set_message(format!("multi-core — {s}"))
+        });
+        pb.finish_with_message(format!(
+            "multi-core — done in {:.3} s",
+            started.elapsed().as_secs_f64()
+        ));
+        cpu_results.push(("multi-core", m));
     }
 
     if type_gpu {
@@ -104,18 +108,40 @@ fn main() {
 
     // ── Print results table ─────────────────────────────────────────────────
 
-    if results.is_empty() {
+    if cpu_results.is_empty() && results.is_empty() {
         eprintln!("No benchmark modes were selected.");
         return;
     }
 
-    println!("\n=== Benchmark Results ===");
-    println!(
-        "  {:<26}  {:<8}  {:>12}  {:>14}",
-        "Mode", "N", "Time (s)", "GFLOPS"
-    );
-    println!("  {}", "-".repeat(68));
-    for r in &results {
-        println!("{r}");
+    if !cpu_results.is_empty() {
+        println!("\n=== CPU Results ===");
+        println!(
+            "  {:<18}  {:>14}  {:>10}  {:>10}  {:>8}",
+            "Mode", "Median GFLOPS", "Min", "Max", "Spread"
+        );
+        println!("  {}", "-".repeat(68));
+        for (label, m) in &cpu_results {
+            let spread = if m.median > 0.0 {
+                (m.max - m.min) / m.median * 100.0
+            } else {
+                0.0
+            };
+            println!(
+                "  {:<18}  {:>14.1}  {:>10.1}  {:>10.1}  {:>7.1}%",
+                label, m.median, m.min, m.max, spread
+            );
+        }
+    }
+
+    if !results.is_empty() {
+        println!("\n=== GPU Results ===");
+        println!(
+            "  {:<26}  {:<8}  {:>12}  {:>14}",
+            "Mode", "N", "Time (s)", "GFLOPS"
+        );
+        println!("  {}", "-".repeat(68));
+        for r in &results {
+            println!("{r}");
+        }
     }
 }

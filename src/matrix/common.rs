@@ -1,11 +1,10 @@
-use std::time::{Duration, Instant};
-
 use ndarray::Array2;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 
-/// Matrix size for single-core cache-bound modes (fits in any L2 ≥ 256 KB).
-pub const N_SINGLE: usize = 128;
+/// Matrix order used by both CPU tests. Fixed so results are comparable
+/// between machines rather than tuned to this one.
+pub const N_CPU: usize = 256;
 
 /// Matrix size for multi-core / GPU cache-bound modes (fits in any L3 ≥ 4 MB).
 pub const N_MULTI: usize = 512;
@@ -24,76 +23,63 @@ pub fn seeded_matrix(n: usize, seed: u64) -> Array2<f32> {
     Array2::from_shape_fn((n, n), |_| rng.r#gen::<f32>())
 }
 
-/// Run a single N×N f32 matrix multiply on a rayon thread-pool of `num_threads`
-/// threads and return the wall-clock duration of the `.dot()` call.
-pub fn bench_cpu(n: usize, seed: u64, num_threads: usize) -> Duration {
-    let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(num_threads)
-        .build()
-        .expect("failed to build rayon thread pool");
-
-    let a = seeded_matrix(n, seed);
-    let b = seeded_matrix(n, seed.wrapping_add(1));
-
-    pool.install(|| {
-        let start = Instant::now();
-        let _c = a.dot(&b);
-        start.elapsed()
-    })
+/// One CPU GEMM worker: fixed seeded inputs and a preallocated output buffer,
+/// so allocation stays outside the timed section. Deliberately independent per
+/// worker; see the measurement design for why the multiply is not split.
+pub struct CpuKernel {
+    a: Array2<f32>,
+    b: Array2<f32>,
+    c: Array2<f32>,
 }
 
-/// Like `bench_cpu` but runs for `budget` seconds then extrapolates to the full N×N cost.
+impl CpuKernel {
+    /// Build a kernel over seeded matrices of size `n`. `seed` selects the
+    /// matrix contents and does not affect timing.
+    pub fn new(n: usize, seed: u64) -> Self {
+        Self {
+            a: seeded_matrix(n, seed),
+            b: seeded_matrix(n, seed.wrapping_add(1)),
+            c: Array2::zeros((n, n)),
+        }
+    }
+
+    /// Compute C = A*B once, overwriting the internal output buffer.
+    pub fn multiply(&mut self) {
+        self.c.assign(&self.a.dot(&self.b));
+    }
+}
+
+/// Straightforward triple-loop N×N multiply, used only for verification.
 ///
-/// Both A and B are fully allocated so the real RAM footprint is present.
-/// Rows are computed one at a time; each row reads all of B, maintaining genuine
-/// RAM pressure.  A CHUNK of 1 row ensures the budget check fires after every
-/// row, so the actual wall time never overshoots by more than one row's worth.
-/// After the budget expires the elapsed time is scaled by `N / rows_done`, so
-/// `BenchResult::from_duration` reports the correct throughput as if the full
-/// multiply had been timed.
-///
-/// `update` is called with short stage labels ("allocating…", "benchmarking…")
-/// to allow the caller to update a progress spinner.
-pub fn bench_cpu_timed(
-    n: usize,
-    num_threads: usize,
-    budget: Duration,
-    update: impl Fn(&str),
-) -> (Duration, f64) {
-    update("allocating…");
-    // Zero-fill: pages are committed by the OS lazily and faulted in on first
-    // access during the multiply, producing real RAM-bandwidth pressure.
-    let a = Array2::<f32>::zeros((n, n));
-    let b = Array2::<f32>::zeros((n, n));
+/// `a` is `m × k` and `b` must be `k × n`; returns the `m × n` product and
+/// panics when the inner dimensions disagree.
+pub fn gemm_naive(a: &Array2<f32>, b: &Array2<f32>) -> Array2<f32> {
+    let (m, k) = a.dim();
+    let (k2, n) = b.dim();
+    assert_eq!(k, k2, "inner dimensions of A and B must match");
 
-    let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(num_threads)
-        .build()
-        .expect("failed to build rayon thread pool");
-
-    // Set the stage message before entering the pool so `update` is not
-    // captured by the closure (avoiding a Send requirement on the callback).
-    update("benchmarking…");
-    pool.install(|| {
-        let start = Instant::now();
-        let mut rows_done = 0usize;
-
-        while rows_done < n {
-            // Each single-row slice reads all of B → real RAM-bandwidth pressure.
-            let a_row = a.slice(ndarray::s![rows_done..rows_done + 1, ..]);
-            let _c_row = a_row.dot(&b);
-            rows_done += 1;
-            if start.elapsed() >= budget {
-                break;
+    let mut c = Array2::<f32>::zeros((m, n));
+    for i in 0..m {
+        for p in 0..k {
+            let a_ip = a[[i, p]];
+            for j in 0..n {
+                c[[i, j]] += a_ip * b[[p, j]];
             }
         }
+    }
+    c
+}
 
-        let elapsed = start.elapsed();
-        // GFLOPS from actual measured work: 2 × rows_done × N² FLOPs / elapsed.
-        // This is the true observed throughput — no extrapolation needed.
-        let gflops = 2.0 * rows_done as f64 * (n as f64).powi(2) / elapsed.as_secs_f64() / 1e9;
-        (elapsed, gflops)
-    })
+/// Largest absolute elementwise difference between two equally shaped arrays.
+///
+/// Panics when the shapes differ.
+pub fn max_abs_diff(x: &Array2<f32>, y: &Array2<f32>) -> f32 {
+    assert_eq!(x.dim(), y.dim(), "arrays must have the same shape");
+
+    x.iter()
+        .zip(y.iter())
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0, f32::max)
 }
 
 #[cfg(test)]
@@ -101,8 +87,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn small_matmul_takes_nonzero_time() {
-        let d = bench_cpu(32, 42, 1);
-        assert!(d.as_nanos() > 0, "expected nonzero duration");
+    fn gemm_naive_multiplies_by_identity() {
+        let a = seeded_matrix(8, 42);
+        let identity = Array2::<f32>::from_shape_fn((8, 8), |(i, j)| {
+            if i == j { 1.0 } else { 0.0 }
+        });
+
+        let product = gemm_naive(&a, &identity);
+        assert!(max_abs_diff(&product, &a) <= 1e-6);
+    }
+
+    #[test]
+    fn max_abs_diff_of_identical_arrays_is_zero() {
+        let a = seeded_matrix(4, 42);
+        assert_eq!(max_abs_diff(&a, &a), 0.0);
+    }
+
+    #[test]
+    fn max_abs_diff_reports_largest_elementwise_difference() {
+        let x = Array2::from_shape_vec((2, 2), vec![1.0, 2.0, 3.0, 4.0]).unwrap();
+        let y = Array2::from_shape_vec((2, 2), vec![1.0, 5.0, 0.0, 4.0]).unwrap();
+        assert_eq!(max_abs_diff(&x, &y), 3.0);
+    }
+
+    #[test]
+    fn cpu_kernel_matches_gemm_naive_at_64() {
+        let mut kernel = CpuKernel::new(64, 42);
+        kernel.multiply();
+
+        let expected = gemm_naive(&kernel.a, &kernel.b);
+        let difference = max_abs_diff(&kernel.c, &expected);
+        assert!(difference <= 1e-2, "difference was {difference}");
     }
 }
