@@ -2,7 +2,9 @@ mod benchmark;
 mod cli;
 mod hardware;
 mod matrix;
+mod measure;
 mod progress;
+mod score;
 
 use clap::Parser;
 use indicatif::MultiProgress;
