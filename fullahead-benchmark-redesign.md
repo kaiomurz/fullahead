@@ -13,12 +13,12 @@ an item that has not been verified by running the command listed for it.
 
 ### Phase 1 — Measurement and scoring primitives
 
-- [ ] 1.1 Add `serde` and `serde_json` to `Cargo.toml`
-- [ ] 1.2 Create `src/measure.rs` (`Metric`, `Measured`, `stats`, `repeat_until`, `measure`)
-- [ ] 1.3 Create `src/score.rs` (`Component`, `index`, `utilisation`, `Reference`)
-- [ ] 1.4 Add `load_reference` / `write_reference` to `src/score.rs`
-- [ ] 1.5 Unit tests for `stats` and `index`, including failure paths
-- [ ] 1.6 Declare modules in `src/main.rs`, `cargo test` green
+- [x] 1.1 Add `serde` and `serde_json` to `Cargo.toml`
+- [x] 1.2 Create `src/measure.rs` (`Metric`, `Measured`, `stats`, `repeat_until`, `measure`)
+- [x] 1.3 Create `src/score.rs` (`Component`, `index`, `utilisation`, `Reference`)
+- [x] 1.4 Add `load_reference` / `write_reference` to `src/score.rs`
+- [x] 1.5 Unit tests for `stats` and `index`, including failure paths
+- [x] 1.6 Declare modules in `src/main.rs`, `cargo test` green
 
 ### Phase 2 — CPU tests
 

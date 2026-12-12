@@ -141,7 +141,7 @@ mod tests {
     }
 
     #[test]
-    fn removing_a_neutral_component_leaves_the_index_unchanged() {
+    fn neutral_component_with_weight_pulls_the_index_toward_one_thousand() {
         let without = index(&[
             component("cpu_single_gflops", 15.0, 120.0, 2.0),
             component("ram_read_gbs", 10.0, 45.0, 0.5),
@@ -151,6 +151,30 @@ mod tests {
             component("cpu_single_gflops", 15.0, 120.0, 2.0),
             component("ram_read_gbs", 10.0, 45.0, 0.5),
             component("gpu_compute_tflops", 25.0, 3.0, 1.0),
+        ])
+        .unwrap();
+
+        assert!(with < without, "with {with}, without {without}");
+        assert!(with > 1000.0, "with {with}");
+    }
+
+    #[test]
+    fn zero_weight_neutral_component_leaves_the_index_unchanged() {
+        let without = index(&[
+            component("cpu_single_gflops", 15.0, 120.0, 2.0),
+            component("ram_read_gbs", 10.0, 45.0, 0.5),
+        ])
+        .unwrap();
+        let with = index(&[
+            component("cpu_single_gflops", 15.0, 120.0, 2.0),
+            component("ram_read_gbs", 10.0, 45.0, 0.5),
+            Component {
+                name: "gpu_compute_tflops",
+                weight: 0.0,
+                value: 3.0,
+                reference: 3.0,
+                inverted: false,
+            },
         ])
         .unwrap();
 
