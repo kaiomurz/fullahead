@@ -49,6 +49,48 @@ pub fn utilisation(measured: f64, peak: f64) -> Option<f64> {
     }
 }
 
+/// Estimated single-precision peak in GFLOPS for `cores` cores running at
+/// `clock_mhz`, used only for the diagnostic utilisation column.
+///
+/// Returns 0.0 when `cores` is zero or the clock is unknown.
+pub fn cpu_peak_gflops(cores: usize, clock_mhz: u64) -> f64 {
+    let clock_ghz = clock_mhz as f64 / 1000.0;
+    cores as f64 * clock_ghz * flops_per_cycle_per_core()
+}
+
+/// Estimated f32 FLOPs per cycle per core for the current architecture, used
+/// only for the diagnostic utilisation column.
+///
+/// Apple Silicon and AVX-512 are assumed to sustain two 512-bit FMA units per
+/// core, AVX2 one 256-bit unit, and anything else a conservative fallback.
+fn flops_per_cycle_per_core() -> f64 {
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        32.0
+    } else if cfg!(target_arch = "aarch64") {
+        16.0
+    } else {
+        x86_flops_per_cycle()
+    }
+}
+
+/// FLOPs per cycle per core on x86, from the detected SIMD width.
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+fn x86_flops_per_cycle() -> f64 {
+    if is_x86_feature_detected!("avx512f") {
+        32.0
+    } else if is_x86_feature_detected!("avx2") {
+        16.0
+    } else {
+        8.0
+    }
+}
+
+/// FLOPs per cycle per core on architectures without runtime SIMD detection.
+#[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+fn x86_flops_per_cycle() -> f64 {
+    8.0
+}
+
 /// Baseline captured on one machine.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Reference {
@@ -192,5 +234,19 @@ mod tests {
     #[test]
     fn utilisation_reports_percentage_of_peak() {
         assert_eq!(utilisation(50.0, 200.0), Some(25.0));
+    }
+
+    #[test]
+    fn cpu_peak_is_zero_without_cores_or_clock() {
+        assert_eq!(cpu_peak_gflops(0, 4000), 0.0);
+        assert_eq!(cpu_peak_gflops(8, 0), 0.0);
+    }
+
+    #[test]
+    fn cpu_peak_scales_with_cores_and_clock() {
+        let one_core = cpu_peak_gflops(1, 1000);
+        assert!(one_core > 0.0, "peak was {one_core}");
+        assert_eq!(cpu_peak_gflops(4, 1000), one_core * 4.0);
+        assert_eq!(cpu_peak_gflops(1, 2000), one_core * 2.0);
     }
 }

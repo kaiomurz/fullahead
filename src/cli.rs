@@ -1,33 +1,43 @@
+use std::path::PathBuf;
+
 use clap::Parser;
 
 /// fullahead — Full system performance benchmarking tool
 #[derive(Parser, Debug)]
 #[command(author, version, about)]
 pub struct Cli {
-    /// Run single-core CPU benchmark
+    /// Run the CPU tests (single-thread and all-core)
     #[arg(long)]
-    pub single_core: bool,
+    pub cpu: bool,
 
-    /// Run multi-core CPU benchmark
-    #[arg(long)]
-    pub multi_core: bool,
-
-    /// Run RAM bandwidth and latency tests
+    /// Run the RAM tests (bandwidth and latency)
     #[arg(long)]
     pub ram: bool,
 
-    /// Run GPU benchmark
+    /// Run the GPU tests (compute and bandwidth)
     #[arg(long)]
     pub gpu: bool,
 
-    /// Random seed for reproducible matrix generation
+    /// Emit the machine-readable report instead of the panel
+    #[arg(long)]
+    pub json: bool,
+
+    /// Score against PATH instead of the bundled reference.json
+    #[arg(long, value_name = "PATH")]
+    pub baseline: Option<PathBuf>,
+
+    /// Capture this machine as a baseline and exit
+    #[arg(long)]
+    pub write_baseline: bool,
+
+    /// Random seed for reproducible matrices
     #[arg(long, default_value_t = 42)]
     pub seed: u64,
 }
 
 impl Cli {
-    /// Returns true if no specific mode flag was set (run all modes).
+    /// Returns true if no test family flag was set (run all families).
     pub fn run_all(&self) -> bool {
-        !self.single_core && !self.multi_core && !self.ram && !self.gpu
+        !self.cpu && !self.ram && !self.gpu
     }
 }

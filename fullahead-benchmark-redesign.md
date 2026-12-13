@@ -54,13 +54,13 @@ an item that has not been verified by running the command listed for it.
 
 ### Phase 5 — Score, CLI and output
 
-- [ ] 5.1 Add `clock_mhz` and physical-core display to the hardware summary
-- [ ] 5.2 Replace legacy flags with `--cpu`, `--ram`, `--gpu`, `--json`, `--baseline`, `--write-baseline`, `--seed`
-- [ ] 5.3 Build the seven `Component` values in `src/main.rs`
-- [ ] 5.4 Print the diagnostic panel with min/median/max, spread and utilisation
-- [ ] 5.5 Print the score table and index, with partial reporting when GPU is absent
-- [ ] 5.6 Emit the `--json` document
-- [ ] 5.7 Verify: `--json` round-trips, missing GPU renormalises weights
+- [x] 5.1 Add `clock_mhz` and physical-core display to the hardware summary
+- [x] 5.2 Replace legacy flags with `--cpu`, `--ram`, `--gpu`, `--json`, `--baseline`, `--write-baseline`, `--seed`
+- [x] 5.3 Build the seven `Component` values in `src/main.rs`
+- [x] 5.4 Print the diagnostic panel with min/median/max, spread and utilisation
+- [x] 5.5 Print the score table and index, with partial reporting when GPU is absent
+- [x] 5.6 Emit the `--json` document
+- [x] 5.7 Verify: `--json` round-trips, missing GPU renormalises weights
 
 ### Phase 6 — Baseline, README and acceptance
 
