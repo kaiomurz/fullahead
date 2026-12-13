@@ -14,6 +14,7 @@ throughput.
 
 - [Overview](#overview)
 - [How It Works](#how-it-works)
+  - [Quiet Period](#quiet-period)
   - [Sustained Sampling](#sustained-sampling)
   - [Fixed Workloads](#fixed-workloads)
   - [Thread Control](#thread-control)
@@ -55,6 +56,18 @@ machines.
 ---
 
 ## How It Works
+
+### Quiet Period
+
+Before any test runs, `fullahead` prints a short note on stderr and waits for
+Enter, so you can close other applications and let the machine idle. Background
+load inflates the spread and lowers the score, so this is the one control that
+keeps a run representative.
+
+The pause is skipped automatically when stdin is not a terminal, so scripts and
+pipelines never block. Pass `--no-wait` to skip it in an interactive terminal
+as well. The note goes to stderr, which keeps the `--json` document on stdout
+clean.
 
 ### Sustained Sampling
 
@@ -244,6 +257,7 @@ Six test families; no flags runs all of them.
 | `--json`          | Emit the machine-readable report instead of the panel                |
 | `--baseline PATH` | Score against PATH instead of the bundled `reference.json`           |
 | `--write-baseline`| Capture this machine as a baseline and exit                          |
+| `--no-wait`       | Skip the pre-run quiet-period pause                                    |
 | `--seed <N>`      | RNG seed for reproducible matrices (default: 42)                     |
 | `--help`          | Print help                                                           |
 | `--version`       | Print version                                                        |

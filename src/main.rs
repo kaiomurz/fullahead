@@ -6,6 +6,7 @@ mod measure;
 mod progress;
 mod score;
 
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 use clap::Parser;
@@ -66,6 +67,8 @@ fn main() {
     if type_gpu && gpu_ctx.is_none() {
         eprintln!("Warning: no GPU adapter found — GPU tests will be skipped.");
     }
+
+    wait_for_quiet(args.no_wait);
 
     let mp = MultiProgress::new();
     let mut measurements: Vec<Measurement> = Vec::new();
@@ -601,4 +604,44 @@ fn print_json(
         "{}",
         serde_json::to_string_pretty(&report).expect("report is serialisable")
     );
+}
+
+// ──────────────────────────── Quiet period ────────────────────────────────
+
+/// True when the run should pause for the user before timing starts.
+///
+/// `interactive` is true when stdin is a terminal and `no_wait` is the value of
+/// the `--no-wait` flag. A run pauses only when a human is present and did not
+/// ask to skip.
+fn should_pause(interactive: bool, no_wait: bool) -> bool {
+    interactive && !no_wait
+}
+
+/// Ask the user to quiet the machine before timing starts.
+///
+/// Writes advice to stderr and waits for Enter. Returns at once, without
+/// pausing, when `no_wait` is set or stdin is not a terminal, so scripts and
+/// pipelines never block. The advice goes to stderr because `--json` writes the
+/// report document to stdout.
+fn wait_for_quiet(no_wait: bool) {
+    if !should_pause(std::io::stdin().is_terminal(), no_wait) {
+        return;
+    }
+    eprintln!("For representative results, close other applications and leave the machine idle.");
+    eprintln!("Press Enter to start…");
+    let mut line = String::new();
+    let _ = std::io::stdin().read_line(&mut line);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pause_requires_a_terminal_and_no_skip_flag() {
+        assert!(should_pause(true, false));
+        assert!(!should_pause(true, true));
+        assert!(!should_pause(false, false));
+        assert!(!should_pause(false, true));
+    }
 }

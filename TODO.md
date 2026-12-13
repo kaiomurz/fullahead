@@ -1,6 +1,7 @@
-- prompt to shut down all other apps (no, automatic, manual)
-  - shut down apps if yes
-- flag for shutdown options with no as default
+- [x] prompt to quiet the machine before timing: note on stderr, wait for Enter
+- [x] skip the pause automatically when stdin is not a terminal
+- [x] `--no-wait` flag to skip the pause in an interactive terminal
+- [ ] actually shut down other apps (not implemented; prompt only)
 - help flag to list options
 - when called by default, provide menu of three modes and the next menu of ram stress. mention availability of flags and help.
 - progress bar?

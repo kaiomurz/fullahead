@@ -30,6 +30,10 @@ pub struct Cli {
     #[arg(long)]
     pub write_baseline: bool,
 
+    /// Skip the pre-run quiet-period pause
+    #[arg(long)]
+    pub no_wait: bool,
+
     /// Random seed for reproducible matrices
     #[arg(long, default_value_t = 42)]
     pub seed: u64,
