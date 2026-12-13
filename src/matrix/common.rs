@@ -106,6 +106,7 @@ mod tests {
 
         let expected = gemm_naive(&kernel.a, &kernel.b);
         let difference = max_abs_diff(&kernel.c, &expected);
+        eprintln!("CPU kernel vs gemm_naive difference at N=64: {difference}");
         assert!(difference <= 1e-2, "difference was {difference}");
     }
 }

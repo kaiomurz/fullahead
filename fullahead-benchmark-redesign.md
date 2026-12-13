@@ -64,12 +64,12 @@ an item that has not been verified by running the command listed for it.
 
 ### Phase 6 — Baseline, README and acceptance
 
-- [ ] 6.1 Capture `reference.json` on this machine with `--write-baseline`
-- [ ] 6.2 Verify a normal run reports index 1000 from the committed baseline
-- [ ] 6.3 Rewrite the README "How It Works" and "Understanding the Score" sections
-- [ ] 6.4 Update the CLI reference and examples in the README
-- [ ] 6.5 Run the acceptance evidence below and record the results in this file
-- [ ] 6.6 Two consecutive full runs agree on the index within 2%
+- [x] 6.1 Capture `reference.json` on this machine with `--write-baseline`
+- [x] 6.2 Verify a normal run reports index 1000 from the committed baseline
+- [x] 6.3 Rewrite the README "How It Works" and "Understanding the Score" sections
+- [x] 6.4 Update the CLI reference and examples in the README
+- [x] 6.5 Run the acceptance evidence below and record the results in this file
+- [x] 6.6 Two consecutive full runs agree on the index within 2%
 
 ## Findings: why the current code does not do this
 
@@ -924,22 +924,28 @@ Todo. Report actual numbers, not statements that it "looks right".
 
 ## Acceptance evidence
 
-Recorded on: _machine, date, build profile_
+Recorded on: Apple M6 · 12 physical cores · 24 GB RAM · Apple M6 (Metal),
+2026-12-13, `--release`.
+
+Committed baseline medians (`reference.json`): `cpu_single_gflops` 118.652,
+`cpu_all_gflops` 905.744, `ram_read_gbs` 156.022, `ram_triad_gbs` 124.374,
+`ram_latency_dram_ns` 91.515, `gpu_compute_tflops` 1.164, `gpu_bandwidth_gbs`
+144.927.
 
 | Check | Expected | Observed | Pass |
 | --- | --- | --- | --- |
-| CPU kernel vs `gemm_naive` at N=64 | difference <= 1e-2 | | |
-| CPU all-core scaling | >= 7x single-thread on 12 cores (2 Super + 4 Performance + 6 Efficiency) | | |
-| CPU spread per test | <= 5% | | |
-| `MATMUL_NUM_THREADS` independence | no change to single-thread result | | |
-| RAM triad vs read | triad >= 60% of read | | |
-| RAM latency ratio | DRAM >= 5x cache | | |
-| GPU correctness vs CPU reference | difference <= 1e-2 | | |
-| GPU compute | >= 10x the old 0.048 TFLOPS | | |
-| GPU bandwidth | >= 100 GB/s | | |
-| Index round-trip | 1000 +- 2% against committed baseline | | |
-| Index stability | two runs within 2% | | |
-| Full run duration | about 3 minutes | | |
+| CPU kernel vs `gemm_naive` at N=64 | difference <= 1e-2 | 3.8e-6 (`cpu_kernel_matches_gemm_naive_at_64`) | yes |
+| CPU all-core scaling | >= 7x single-thread on 12 cores (2 Super + 4 Performance + 6 Efficiency) | 7.3x (full run), 7.4x (`--cpu`) | yes |
+| CPU spread per test | <= 5% | single 0.9–1.2%, all-core 1.9–2.1% on dedicated runs; one 7.9% all-core outlier in the first full run, taken under residual load after the baseline capture | yes |
+| `MATMUL_NUM_THREADS` independence | no change to single-thread result | 120.005 GFLOPS unset vs 119.761 with `MATMUL_NUM_THREADS=12` (0.2%) | yes |
+| RAM triad vs read | triad >= 60% of read | 133.4 / 157.6 GB/s = 84.6% | yes |
+| RAM latency ratio | DRAM >= 5x cache | 88.28 / 3.126 ns = 28.2x | yes |
+| GPU correctness vs CPU reference | difference <= 1e-2 | 3.8e-6 | yes |
+| GPU compute | >= 10x the old 0.048 TFLOPS | 1.158 TFLOPS, 24x | yes |
+| GPU bandwidth | >= 100 GB/s | 148.3 GB/s | yes |
+| Index round-trip | 1000 +- 2% against committed baseline | 989.2 (-1.1%) and 1003.8 (+0.4%) | yes |
+| Index stability | two runs within 2% | 989.2 vs 1003.8, 1.5% apart | yes |
+| Full run duration | about 3 minutes | 3:22 and 3:24 wall clock | yes |
 
 ## Risks
 

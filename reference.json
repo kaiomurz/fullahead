@@ -1,0 +1,12 @@
+{
+  "hardware": "Apple M6 · 12 physical cores · 24.0 GB RAM · Apple M6 (Metal)",
+  "components": {
+    "cpu_all_gflops": 905.7443817142619,
+    "cpu_single_gflops": 118.65213307857988,
+    "gpu_bandwidth_gbs": 144.9269460678035,
+    "gpu_compute_tflops": 1.164084085083362,
+    "ram_latency_dram_ns": 91.51512,
+    "ram_read_gbs": 156.0215599217764,
+    "ram_triad_gbs": 124.37365571056768
+  }
+}
