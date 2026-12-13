@@ -34,12 +34,12 @@ an item that has not been verified by running the command listed for it.
 
 ### Phase 3 — RAM tests
 
-- [ ] 3.1 Create `src/benchmark/ram.rs` sizing helpers (`buffer_bytes`)
-- [ ] 3.2 Implement streaming read kernel and triad kernel
-- [ ] 3.3 Implement single-cycle pointer chase for latency
-- [ ] 3.4 Add `--ram` to `src/cli.rs` and wire it in `src/main.rs`
-- [ ] 3.5 Report actual buffer size alongside results
-- [ ] 3.6 Verify: triad >= 60% of read, DRAM latency >= 5x cache latency, spread <= 5%
+- [x] 3.1 Create `src/benchmark/ram.rs` sizing helpers (`buffer_bytes`)
+- [x] 3.2 Implement streaming read kernel and triad kernel
+- [x] 3.3 Implement single-cycle pointer chase for latency
+- [x] 3.4 Add `--ram` to `src/cli.rs` and wire it in `src/main.rs`
+- [x] 3.5 Report actual buffer size alongside results
+- [x] 3.6 Verify: triad >= 60% of read, DRAM latency >= 5x cache latency, spread <= 5%
 
 ### Phase 4 — GPU tests
 

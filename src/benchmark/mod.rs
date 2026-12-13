@@ -2,6 +2,7 @@ use std::time::Duration;
 
 pub mod cpu;
 pub mod gpu;
+pub mod ram;
 
 /// Result from a single benchmark mode.
 pub struct BenchResult {

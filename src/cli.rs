@@ -12,6 +12,10 @@ pub struct Cli {
     #[arg(long)]
     pub multi_core: bool,
 
+    /// Run RAM bandwidth and latency tests
+    #[arg(long)]
+    pub ram: bool,
+
     /// Run GPU benchmark
     #[arg(long)]
     pub gpu: bool,
@@ -28,6 +32,6 @@ pub struct Cli {
 impl Cli {
     /// Returns true if no specific mode flag was set (run all modes).
     pub fn run_all(&self) -> bool {
-        !self.single_core && !self.multi_core && !self.gpu && !self.ram_stress
+        !self.single_core && !self.multi_core && !self.ram && !self.gpu && !self.ram_stress
     }
 }
