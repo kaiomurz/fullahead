@@ -29,44 +29,22 @@ fn main() {
 
     // ── Determine which modes to run ────────────────────────────────────────
     //
-    // Hardware-type flags: --single-core / --multi-core / --ram / --gpu
-    // Variant flag:        --ram-stress  (selects the legacy GPU stress path;
-    //                                    CPU has no stress variant)
-    // No flags:            run all CPU, RAM and GPU modes
+    // Flags: --single-core / --multi-core / --ram / --gpu.
+    // No flags runs every mode.
 
     let run_all = args.run_all();
-    let any_type = args.single_core || args.multi_core || args.ram || args.gpu;
-
-    // When --ram-stress is the only flag, run the GPU stress path.
-    let stress_only = args.ram_stress && !any_type && !run_all;
 
     let type_single = run_all || args.single_core;
     let type_multi = run_all || args.multi_core;
     let type_ram = run_all || args.ram;
-    let type_gpu = (run_all || args.gpu || stress_only) && gpu_ctx.is_some();
-
-    let do_normal = run_all || !args.ram_stress;
-    let do_stress = run_all || args.ram_stress;
+    let type_gpu = (run_all || args.gpu) && gpu_ctx.is_some();
 
     // ── Run benchmarks ──────────────────────────────────────────────────────
 
     let mp = MultiProgress::new();
     let mut cpu_results: Vec<(&'static str, measure::Measured)> = Vec::new();
     let mut ram_results: Option<benchmark::ram::RamResults> = None;
-    let mut results: Vec<benchmark::BenchResult> = Vec::new();
-
-    macro_rules! bench {
-        ($label:expr, $f:expr) => {{
-            let pb = progress::make_spinner(&mp, concat!($label, " …"));
-            let r = $f(|s: &str| pb.set_message(s.to_string()));
-            pb.finish_with_message(format!(
-                "{} — done in {:.3} s",
-                $label,
-                r.duration.as_secs_f64()
-            ));
-            results.push(r);
-        }};
-    }
+    let mut gpu_results: Option<(measure::Measured, measure::Measured)> = None;
 
     if type_single {
         let started = std::time::Instant::now();
@@ -127,21 +105,21 @@ fn main() {
 
     if type_gpu {
         let ctx = gpu_ctx.as_ref().unwrap();
-        if do_normal {
-            bench!("gpu", |upd| benchmark::gpu::run(
-                ctx, &hw, false, args.seed, upd
-            ));
-        }
-        if do_stress {
-            bench!("gpu (RAM stress)", |upd| benchmark::gpu::run(
-                ctx, &hw, true, args.seed, upd
-            ));
-        }
+        let started = std::time::Instant::now();
+        let pb = progress::make_spinner(&mp, "gpu …");
+        let measured = benchmark::gpu::run(ctx, args.seed, |s| {
+            pb.set_message(format!("gpu — {s}"))
+        });
+        pb.finish_with_message(format!(
+            "gpu — done in {:.3} s",
+            started.elapsed().as_secs_f64()
+        ));
+        gpu_results = Some(measured);
     }
 
     // ── Print results table ─────────────────────────────────────────────────
 
-    if cpu_results.is_empty() && ram_results.is_none() && results.is_empty() {
+    if cpu_results.is_empty() && ram_results.is_none() && gpu_results.is_none() {
         eprintln!("No benchmark modes were selected.");
         return;
     }
@@ -201,15 +179,35 @@ fn main() {
         );
     }
 
-    if !results.is_empty() {
+    if let Some((compute, bandwidth)) = &gpu_results {
         println!("\n=== GPU Results ===");
-        println!(
-            "  {:<26}  {:<8}  {:>12}  {:>14}",
-            "Mode", "N", "Time (s)", "GFLOPS"
-        );
-        println!("  {}", "-".repeat(68));
-        for r in &results {
-            println!("{r}");
+        if let Some(ctx) = &gpu_ctx {
+            println!("  Compute order  : N={}", ctx.gpu_n());
+            println!(
+                "  Bandwidth size : {} bytes ({:.2} MiB) per buffer",
+                ctx.bandwidth_buffer_bytes(),
+                ctx.bandwidth_buffer_bytes() as f64 / (1024.0 * 1024.0)
+            );
         }
+        println!(
+            "  {:<22}  {:>12}  {:>12}  {:>12}  {:>8}",
+            "Test", "Median", "Min", "Max", "Spread"
+        );
+        println!("  {}", "-".repeat(74));
+
+        let print_row = |label: &str, m: &measure::Measured| {
+            let spread = if m.median > 0.0 {
+                (m.max - m.min) / m.median * 100.0
+            } else {
+                0.0
+            };
+            println!(
+                "  {:<22}  {:>12.4}  {:>12.4}  {:>12.4}  {:>7.1}%",
+                label, m.median, m.min, m.max, spread
+            );
+        };
+
+        print_row("Compute (TFLOPS)", compute);
+        print_row("Bandwidth (GB/s)", bandwidth);
     }
 }

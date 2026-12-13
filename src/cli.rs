@@ -20,10 +20,6 @@ pub struct Cli {
     #[arg(long)]
     pub gpu: bool,
 
-    /// Run all modes with ~80% RAM matrix sizing
-    #[arg(long)]
-    pub ram_stress: bool,
-
     /// Random seed for reproducible matrix generation
     #[arg(long, default_value_t = 42)]
     pub seed: u64,
@@ -32,6 +28,6 @@ pub struct Cli {
 impl Cli {
     /// Returns true if no specific mode flag was set (run all modes).
     pub fn run_all(&self) -> bool {
-        !self.single_core && !self.multi_core && !self.ram && !self.gpu && !self.ram_stress
+        !self.single_core && !self.multi_core && !self.ram && !self.gpu
     }
 }

@@ -4,6 +4,8 @@ use std::time::Instant;
 pub enum Metric {
     /// Billions of floating-point operations per second.
     Gflops,
+    /// Trillions of floating-point operations per second.
+    Tflops,
     /// Billions of bytes per second.
     Gbs,
     /// Nanoseconds per dependent access.

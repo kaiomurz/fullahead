@@ -1,43 +1,38 @@
-use std::time::Duration;
+use crate::matrix::gpu::GpuContext;
+use crate::measure::Measured;
 
-use crate::benchmark::BenchResult;
-use crate::hardware::HardwareInfo;
-use crate::matrix::common::{N_MULTI, seeded_matrix, target_size_for_ram};
-use crate::matrix::gpu::{GpuContext, gpu_matmul, gpu_matmul_streaming};
+/// Per-sample budget for the sustained GPU tests.
+const SAMPLE_SECONDS: f64 = 10.0;
 
-/// Square tile side used for GPU streaming (RAM-stress mode).
-/// Each dispatch transfers 2 × TILE × N × 4 bytes (~5.6 MB at TILE=64, N=23 000).
-const STREAM_TILE_SIZE: usize = 64;
+/// Largest difference between the GPU and CPU matmul accepted as correct.
+const VERIFY_TOLERANCE: f32 = 1e-2;
 
-/// Run the GPU benchmark.
+/// Matrix order used for the GPU-vs-CPU correctness check.
+const VERIFY_N: usize = 64;
+
+/// Run the GPU suite against an acquired context.
 ///
-/// - Normal mode   : single `gpu_matmul` call with N = `N_MULTI`.
-/// - RAM-stress mode: `gpu_matmul_streaming` tiles both A and B so no single
-///                   upload exceeds a few MB, avoiding a multi-GiB PCIe stall.
-pub fn run(
-    gpu_ctx: &GpuContext,
-    hw: &HardwareInfo,
-    ram_stress: bool,
-    seed: u64,
-    update: impl Fn(&str),
-) -> BenchResult {
-    if ram_stress {
-        let n = target_size_for_ram(hw.available_ram);
-        let (elapsed, gflops) = gpu_matmul_streaming(
-            gpu_ctx,
-            n,
-            STREAM_TILE_SIZE,
-            seed,
-            Duration::from_secs(10),
-            |stage| update(&format!("gpu (RAM stress) — {stage}")),
-        );
-        BenchResult::new("gpu (RAM stress)", n, elapsed, gflops)
-    } else {
-        let n = N_MULTI;
-        let a = seeded_matrix(n, seed);
-        let b = seeded_matrix(n, seed.wrapping_add(1));
-        update("gpu — uploading matrices…");
-        let duration = gpu_matmul(gpu_ctx, &a, &b);
-        BenchResult::from_duration("gpu", n, duration)
-    }
+/// Verifies the matmul kernel against the CPU reference before any timing and
+/// panics with the measured difference when it exceeds [`VERIFY_TOLERANCE`],
+/// because a wrong number is worse than no number. `seed` selects the seeded
+/// inputs and `update` receives short stage labels so the caller can refresh a
+/// progress spinner. Returns the compute measurement followed by the bandwidth
+/// measurement.
+pub fn run(ctx: &GpuContext, seed: u64, update: impl Fn(&str)) -> (Measured, Measured) {
+    update("verifying matmul…");
+    let difference = ctx.verify_gemm(VERIFY_N, seed);
+    assert!(
+        difference <= VERIFY_TOLERANCE,
+        "GPU matmul verification failed at N={VERIFY_N}: largest difference {difference}"
+    );
+
+    let n = ctx.gpu_n();
+    let compute = ctx.gemm(n, seed, SAMPLE_SECONDS, |stage| {
+        update(&format!("compute — {stage}"))
+    });
+    let bandwidth = ctx.bandwidth(SAMPLE_SECONDS, |stage| {
+        update(&format!("bandwidth — {stage}"))
+    });
+
+    (compute, bandwidth)
 }

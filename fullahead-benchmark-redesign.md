@@ -43,14 +43,14 @@ an item that has not been verified by running the command listed for it.
 
 ### Phase 4 — GPU tests
 
-- [ ] 4.1 Rewrite `src/shaders/matmul.wgsl` as 64x64 tile with 4x4 register blocking
-- [ ] 4.2 Create `src/shaders/bandwidth.wgsl`
-- [ ] 4.3 Add `max_storage_buffer_bytes` and both pipelines to `GpuContext`
-- [ ] 4.4 Add persistent A/B/C buffers and the timed dispatch loop
-- [ ] 4.5 Add device-side bandwidth runner
-- [ ] 4.6 Add GPU-vs-CPU correctness check at N=64
-- [ ] 4.7 Delete `gpu_matmul`, `gpu_matmul_streaming`, `make_tile`, `target_size_for_ram`, `N_MULTI`
-- [ ] 4.8 Verify: correctness check passes, TFLOPS far above the current 0.048, spread <= 5%
+- [x] 4.1 Rewrite `src/shaders/matmul.wgsl` as 64x64 tile with 4x4 register blocking
+- [x] 4.2 Create `src/shaders/bandwidth.wgsl`
+- [x] 4.3 Add `max_storage_buffer_bytes` and both pipelines to `GpuContext`
+- [x] 4.4 Add persistent A/B/C buffers and the timed dispatch loop
+- [x] 4.5 Add device-side bandwidth runner
+- [x] 4.6 Add GPU-vs-CPU correctness check at N=64
+- [x] 4.7 Delete `gpu_matmul`, `gpu_matmul_streaming`, `make_tile`, `target_size_for_ram`, `N_MULTI`
+- [x] 4.8 Verify: correctness check passes, TFLOPS far above the current 0.048, spread <= 5%
 
 ### Phase 5 — Score, CLI and output
 
