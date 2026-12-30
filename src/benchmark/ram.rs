@@ -1,11 +1,11 @@
 use std::time::Instant;
 
+use rand::SeedableRng;
 use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
-use rand::SeedableRng;
 use rayon::prelude::*;
 
-use crate::measure::{measure, repeat_until, Measured, Metric};
+use crate::measure::{Measured, Metric, measure, repeat_until};
 
 /// Nominal working-set size per array. Fixed so runs are comparable.
 pub const RAM_TARGET_BYTES: u64 = 1 << 30;
@@ -125,25 +125,35 @@ fn bandwidth(
         triad_pass(&mut a, &b, &c);
     });
 
-    let read = measure(Metric::Gbs, SAMPLES, || {}, || {
-        update("read sample…");
-        let start = Instant::now();
-        let passes = repeat_until(start, seconds, || {
-            std::hint::black_box(read_pass(&a));
-        });
-        let elapsed = start.elapsed().as_secs_f64();
-        gbs(passes, buffer_bytes, elapsed)
-    });
+    let read = measure(
+        Metric::Gbs,
+        SAMPLES,
+        || {},
+        || {
+            update("read sample…");
+            let start = Instant::now();
+            let passes = repeat_until(start, seconds, || {
+                std::hint::black_box(read_pass(&a));
+            });
+            let elapsed = start.elapsed().as_secs_f64();
+            gbs(passes, buffer_bytes, elapsed)
+        },
+    );
 
-    let triad = measure(Metric::Gbs, SAMPLES, || {}, || {
-        update("triad sample…");
-        let start = Instant::now();
-        let passes = repeat_until(start, seconds, || {
-            triad_pass(&mut a, &b, &c);
-        });
-        let elapsed = start.elapsed().as_secs_f64();
-        gbs(passes, buffer_bytes * 3, elapsed)
-    });
+    let triad = measure(
+        Metric::Gbs,
+        SAMPLES,
+        || {},
+        || {
+            update("triad sample…");
+            let start = Instant::now();
+            let passes = repeat_until(start, seconds, || {
+                triad_pass(&mut a, &b, &c);
+            });
+            let elapsed = start.elapsed().as_secs_f64();
+            gbs(passes, buffer_bytes * 3, elapsed)
+        },
+    );
 
     (read, triad)
 }
@@ -162,16 +172,26 @@ fn latency(buffer_bytes: usize, update: &impl Fn(&str)) -> (Measured, Measured) 
     let dram_data = padded_chase(&build_chase(dram_lines));
 
     walk_ns(&cache_data, LATENCY_WARMUP_HOPS);
-    let latency_cache = measure(Metric::Nanoseconds, SAMPLES, || {}, || {
-        update("cache latency sample…");
-        walk_ns(&cache_data, LATENCY_HOPS)
-    });
+    let latency_cache = measure(
+        Metric::Nanoseconds,
+        SAMPLES,
+        || {},
+        || {
+            update("cache latency sample…");
+            walk_ns(&cache_data, LATENCY_HOPS)
+        },
+    );
 
     walk_ns(&dram_data, LATENCY_WARMUP_HOPS);
-    let latency_dram = measure(Metric::Nanoseconds, SAMPLES, || {}, || {
-        update("DRAM latency sample…");
-        walk_ns(&dram_data, LATENCY_HOPS)
-    });
+    let latency_dram = measure(
+        Metric::Nanoseconds,
+        SAMPLES,
+        || {},
+        || {
+            update("DRAM latency sample…");
+            walk_ns(&dram_data, LATENCY_HOPS)
+        },
+    );
 
     (latency_dram, latency_cache)
 }
@@ -282,7 +302,10 @@ mod tests {
 
     #[test]
     fn buffer_bytes_uses_minimum_when_only_just_enough() {
-        assert_eq!(buffer_bytes(RAM_MIN_BYTES * 6), Some(RAM_MIN_BYTES as usize));
+        assert_eq!(
+            buffer_bytes(RAM_MIN_BYTES * 6),
+            Some(RAM_MIN_BYTES as usize)
+        );
     }
 
     #[test]

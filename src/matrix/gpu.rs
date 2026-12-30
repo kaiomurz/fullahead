@@ -5,7 +5,7 @@ use ndarray::Array2;
 use wgpu::util::DeviceExt;
 
 use crate::matrix::common::{gemm_naive, max_abs_diff, seeded_matrix};
-use crate::measure::{measure, Measured, Metric};
+use crate::measure::{Measured, Metric, measure};
 
 /// Side of the square output block computed by one matmul workgroup. Must match
 /// the `BM` / `BN` constants in `matmul.wgsl`.
@@ -105,22 +105,26 @@ impl GpuContext {
 
         let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("matmul"),
-            layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("matmul_pl"),
-                bind_group_layouts: &[&bind_group_layout],
-                push_constant_ranges: &[],
-            })),
+            layout: Some(
+                &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("matmul_pl"),
+                    bind_group_layouts: &[&bind_group_layout],
+                    push_constant_ranges: &[],
+                }),
+            ),
             module: &matmul_shader,
             entry_point: "main",
             compilation_options: Default::default(),
         });
         let bandwidth_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("bandwidth"),
-            layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("bandwidth_pl"),
-                bind_group_layouts: &[&bandwidth_bgl],
-                push_constant_ranges: &[],
-            })),
+            layout: Some(
+                &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("bandwidth_pl"),
+                    bind_group_layouts: &[&bandwidth_bgl],
+                    push_constant_ranges: &[],
+                }),
+            ),
             module: &bandwidth_shader,
             entry_point: "main",
             compilation_options: Default::default(),
@@ -170,8 +174,10 @@ impl GpuContext {
         let buf_a = upload_buffer(&self.device, "A", bytes);
         let buf_b = upload_buffer(&self.device, "B", bytes);
         let buf_c = storage_buffer(&self.device, "C", bytes, true);
-        self.queue.write_buffer(&buf_a, 0, bytemuck::cast_slice(&a_flat));
-        self.queue.write_buffer(&buf_b, 0, bytemuck::cast_slice(&b_flat));
+        self.queue
+            .write_buffer(&buf_a, 0, bytemuck::cast_slice(&a_flat));
+        self.queue
+            .write_buffer(&buf_b, 0, bytemuck::cast_slice(&b_flat));
 
         let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("matmul_bg"),
@@ -204,20 +210,25 @@ impl GpuContext {
         let batch = batch_size(start.elapsed().as_secs_f64());
 
         let mut sample_index = 0usize;
-        measure(Metric::Tflops, SAMPLES, || {}, || {
-            update(&format!("sample {}/{}…", sample_index + 1, SAMPLES));
-            sample_index += 1;
+        measure(
+            Metric::Tflops,
+            SAMPLES,
+            || {},
+            || {
+                update(&format!("sample {}/{}…", sample_index + 1, SAMPLES));
+                sample_index += 1;
 
-            let start = Instant::now();
-            let deadline = start + Duration::from_secs_f64(seconds);
-            let mut dispatches = 0u64;
-            while Instant::now() < deadline {
-                submit_matmul(self, &bind_group, n, batch);
-                dispatches += batch;
-            }
-            let elapsed = start.elapsed().as_secs_f64();
-            dispatches as f64 * 2.0 * (n as f64).powi(3) / elapsed / 1e12
-        })
+                let start = Instant::now();
+                let deadline = start + Duration::from_secs_f64(seconds);
+                let mut dispatches = 0u64;
+                while Instant::now() < deadline {
+                    submit_matmul(self, &bind_group, n, batch);
+                    dispatches += batch;
+                }
+                let elapsed = start.elapsed().as_secs_f64();
+                dispatches as f64 * 2.0 * (n as f64).powi(3) / elapsed / 1e12
+            },
+        )
     }
 
     /// Size in bytes of each buffer used by [`GpuContext::bandwidth`], after
@@ -264,20 +275,25 @@ impl GpuContext {
         let batch = batch_size(start.elapsed().as_secs_f64());
 
         let mut sample_index = 0usize;
-        measure(Metric::Gbs, SAMPLES, || {}, || {
-            update(&format!("sample {}/{}…", sample_index + 1, SAMPLES));
-            sample_index += 1;
+        measure(
+            Metric::Gbs,
+            SAMPLES,
+            || {},
+            || {
+                update(&format!("sample {}/{}…", sample_index + 1, SAMPLES));
+                sample_index += 1;
 
-            let start = Instant::now();
-            let deadline = start + Duration::from_secs_f64(seconds);
-            let mut passes = 0u64;
-            while Instant::now() < deadline {
-                submit_copy(self, &bind_group, workgroups, batch);
-                passes += batch;
-            }
-            let elapsed = start.elapsed().as_secs_f64();
-            passes as f64 * bytes as f64 * 2.0 / elapsed / 1e9
-        })
+                let start = Instant::now();
+                let deadline = start + Duration::from_secs_f64(seconds);
+                let mut passes = 0u64;
+                while Instant::now() < deadline {
+                    submit_copy(self, &bind_group, workgroups, batch);
+                    passes += batch;
+                }
+                let elapsed = start.elapsed().as_secs_f64();
+                passes as f64 * bytes as f64 * 2.0 / elapsed / 1e9
+            },
+        )
     }
 
     /// Compare one `n`×`n` GPU matmul against the CPU reference and return the
@@ -410,12 +426,7 @@ fn entry_uniform(binding: u32) -> wgpu::BindGroupLayoutEntry {
 
 /// Create an unmapped storage buffer of `size` bytes. `copy_src` adds
 /// `COPY_SRC` so the buffer can be read back for verification.
-fn storage_buffer(
-    device: &wgpu::Device,
-    label: &str,
-    size: u64,
-    copy_src: bool,
-) -> wgpu::Buffer {
+fn storage_buffer(device: &wgpu::Device, label: &str, size: u64, copy_src: bool) -> wgpu::Buffer {
     let mut usage = wgpu::BufferUsages::STORAGE;
     if copy_src {
         usage |= wgpu::BufferUsages::COPY_SRC;
@@ -457,7 +468,9 @@ fn dims_buffer(device: &wgpu::Device, n: usize) -> wgpu::Buffer {
 
 /// Dispatches per submit that come closest to [`BATCH_SECONDS`], at least one.
 fn batch_size(single_dispatch_seconds: f64) -> u64 {
-    (BATCH_SECONDS / single_dispatch_seconds.max(1e-9)).round().max(1.0) as u64
+    (BATCH_SECONDS / single_dispatch_seconds.max(1e-9))
+        .round()
+        .max(1.0) as u64
 }
 
 /// Encode `count` matmul dispatches into one command buffer, submit it and wait.
