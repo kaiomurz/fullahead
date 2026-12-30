@@ -150,29 +150,27 @@ fn main() {
         }
     }
 
-    if type_gpu {
-        if let Some(ctx) = gpu_ctx.as_ref() {
-            let started = std::time::Instant::now();
-            let pb = progress::make_spinner(&mp, "gpu …");
-            let (compute, bandwidth) =
-                benchmark::gpu::run(ctx, args.seed, |s| pb.set_message(format!("gpu — {s}")));
-            pb.finish_with_message(format!(
-                "gpu — done in {:.3} s",
-                started.elapsed().as_secs_f64()
-            ));
-            measurements.push(Measurement {
-                name: "gpu_compute_tflops",
-                measured: compute,
-                weight: 25.0,
-                inverted: false,
-            });
-            measurements.push(Measurement {
-                name: "gpu_bandwidth_gbs",
-                measured: bandwidth,
-                weight: 10.0,
-                inverted: false,
-            });
-        }
+    if type_gpu && let Some(ctx) = gpu_ctx.as_ref() {
+        let started = std::time::Instant::now();
+        let pb = progress::make_spinner(&mp, "gpu …");
+        let (compute, bandwidth) =
+            benchmark::gpu::run(ctx, args.seed, |s| pb.set_message(format!("gpu — {s}")));
+        pb.finish_with_message(format!(
+            "gpu — done in {:.3} s",
+            started.elapsed().as_secs_f64()
+        ));
+        measurements.push(Measurement {
+            name: "gpu_compute_tflops",
+            measured: compute,
+            weight: 25.0,
+            inverted: false,
+        });
+        measurements.push(Measurement {
+            name: "gpu_bandwidth_gbs",
+            measured: bandwidth,
+            weight: 10.0,
+            inverted: false,
+        });
     }
 
     if measurements.is_empty() {
