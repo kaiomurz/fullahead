@@ -267,7 +267,7 @@ impl GpuContext {
         });
 
         let vec4_count = bytes / VEC4_BYTES;
-        let workgroups = ((vec4_count + 255) / 256).min(65535) as u32;
+        let workgroups = vec4_count.div_ceil(256).min(65535) as u32;
 
         submit_copy(self, &bind_group, workgroups, 1);
         let start = Instant::now();
@@ -475,7 +475,7 @@ fn batch_size(single_dispatch_seconds: f64) -> u64 {
 
 /// Encode `count` matmul dispatches into one command buffer, submit it and wait.
 fn submit_matmul(ctx: &GpuContext, bind_group: &wgpu::BindGroup, n: usize, count: u64) {
-    let workgroups = (n as u32 + TILE_SIZE - 1) / TILE_SIZE;
+    let workgroups = (n as u32).div_ceil(TILE_SIZE);
     let mut encoder = ctx
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
