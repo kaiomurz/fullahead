@@ -78,9 +78,8 @@ mod tests {
     #[test]
     fn gemm_naive_multiplies_by_identity() {
         let a = seeded_matrix(8, 42);
-        let identity = Array2::<f32>::from_shape_fn((8, 8), |(i, j)| {
-            if i == j { 1.0 } else { 0.0 }
-        });
+        let identity =
+            Array2::<f32>::from_shape_fn((8, 8), |(i, j)| if i == j { 1.0 } else { 0.0 });
 
         let product = gemm_naive(&a, &identity);
         assert!(max_abs_diff(&product, &a) <= 1e-6);

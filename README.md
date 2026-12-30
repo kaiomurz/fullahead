@@ -26,7 +26,6 @@ throughput.
   - [Weights](#weights)
   - [The Baseline File](#the-baseline-file)
   - [Partial Runs](#partial-runs)
-  - [Utilisation](#utilisation)
 - [Benchmark Modes](#benchmark-modes)
 - [CLI Usage](#cli-usage)
   - [Flags](#flags)
@@ -184,9 +183,9 @@ single axis.
 | `gpu_compute_tflops`   | 25     | TFLOPS |                    |
 | `gpu_bandwidth_gbs`    | 10     | GB/s   |                    |
 
-Four further values are printed but **not scored**: the cache-resident latency,
-the CPU and GPU utilisation figures, and the all-core scaling
-(`cpu_all / cpu_single`, as a percentage of physical cores).
+Two further values are printed but **not scored**: the cache-resident latency
+and the all-core scaling (`cpu_all / cpu_single`, as a percentage of physical
+cores).
 
 ### The Baseline File
 
@@ -211,17 +210,6 @@ machine with no adapter — the index is computed over the components that are
 present and the weights are **renormalised** over them. The run is marked
 `partial`, and the score table reports how many of the seven components were
 scored.
-
-### Utilisation
-
-The utilisation column is **diagnostic only** and is not part of the index. It
-compares the measured value against an *estimated* theoretical peak: for the CPU
-`physical_cores × clock_ghz × flops_per_cycle_per_core` using a per-architecture
-constant (Apple Silicon 32, x86 AVX2 16, x86 AVX-512 32, fallback 8), and for the
-GPU a small spec table keyed by adapter name. Because WGSL will not reach GPU
-peak and a GEMM measures achievable rather than spec-sheet throughput, the
-utilisation can be far below 100%; it is a sanity check, not a grade. When the
-adapter is unknown the column prints `-`.
 
 ---
 

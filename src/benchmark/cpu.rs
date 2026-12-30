@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use rayon::prelude::*;
 
 use crate::matrix::common::{CpuKernel, N_CPU};
-use crate::measure::{measure, Measured, Metric};
+use crate::measure::{Measured, Metric, measure};
 
 /// Number of timed samples collected per CPU test.
 const SAMPLES: usize = 3;
@@ -37,16 +37,21 @@ pub fn run(threads: usize, seconds: f64, update: impl Fn(&str)) -> Measured {
     pool.install(|| kernels.par_iter_mut().for_each(|kernel| kernel.multiply()));
 
     let mut sample_index = 0usize;
-    measure(Metric::Gflops, SAMPLES, || {}, || {
-        update(&format!("sample {}/{}…", sample_index + 1, SAMPLES));
-        sample_index += 1;
+    measure(
+        Metric::Gflops,
+        SAMPLES,
+        || {},
+        || {
+            update(&format!("sample {}/{}…", sample_index + 1, SAMPLES));
+            sample_index += 1;
 
-        let start = Instant::now();
-        let deadline = start + Duration::from_secs_f64(seconds);
-        let multiplies = run_until(&pool, &mut kernels, deadline);
-        let elapsed = start.elapsed().as_secs_f64();
-        gflops(multiplies, elapsed)
-    })
+            let start = Instant::now();
+            let deadline = start + Duration::from_secs_f64(seconds);
+            let multiplies = run_until(&pool, &mut kernels, deadline);
+            let elapsed = start.elapsed().as_secs_f64();
+            gflops(multiplies, elapsed)
+        },
+    )
 }
 
 /// Keep every worker multiplying its own kernel until `deadline`, then return

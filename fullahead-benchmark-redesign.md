@@ -15,7 +15,7 @@ an item that has not been verified by running the command listed for it.
 
 - [x] 1.1 Add `serde` and `serde_json` to `Cargo.toml`
 - [x] 1.2 Create `src/measure.rs` (`Metric`, `Measured`, `stats`, `repeat_until`, `measure`)
-- [x] 1.3 Create `src/score.rs` (`Component`, `index`, `utilisation`, `Reference`)
+- [x] 1.3 Create `src/score.rs` (`Component`, `index`, `Reference`)
 - [x] 1.4 Add `load_reference` / `write_reference` to `src/score.rs`
 - [x] 1.5 Unit tests for `stats` and `index`, including failure paths
 - [x] 1.6 Declare modules in `src/main.rs`, `cargo test` green
@@ -57,7 +57,7 @@ an item that has not been verified by running the command listed for it.
 - [x] 5.1 Add `clock_mhz` and physical-core display to the hardware summary
 - [x] 5.2 Replace legacy flags with `--cpu`, `--ram`, `--gpu`, `--json`, `--baseline`, `--write-baseline`, `--seed`
 - [x] 5.3 Build the seven `Component` values in `src/main.rs`
-- [x] 5.4 Print the diagnostic panel with min/median/max, spread and utilisation
+- [x] 5.4 Print the diagnostic panel with min/median/max and spread
 - [x] 5.5 Print the score table and index, with partial reporting when GPU is absent
 - [x] 5.6 Emit the `--json` document
 - [x] 5.7 Verify: `--json` round-trips, missing GPU renormalises weights
@@ -241,13 +241,6 @@ Printed alongside the index, always:
 
 - every raw component with units
 - min / median / max across the three samples
-- utilisation: measured against an estimated theoretical peak. For CPU that is
-  `physical_cores x clock_ghz x flops_per_cycle_per_core`, using a small
-  per-architecture constant (Apple Silicon 32, x86 with AVX2 16, x86 with
-  AVX-512 32, fallback 8) because f32 FMA throughput per cycle differs by
-  architecture. For GPU it is a small spec table keyed by adapter name, and it
-  is omitted when the adapter is unknown. Diagnostic only, not part of the
-  index.
 
 Rationale for a relative index rather than utilisation: a GEMM measures
 achievable throughput, not spec-sheet peak, and WGSL will not reach GPU peak.
@@ -369,9 +362,6 @@ pub struct Component {
 /// components, every weight is zero, or any reference is not positive.
 pub fn index(components: &[Component]) -> Option<f64>
 
-/// Percentage of theoretical peak, or None when `peak` is not positive.
-pub fn utilisation(measured: f64, peak: f64) -> Option<f64>
-
 /// Baseline captured on one machine.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Reference {
@@ -409,7 +399,6 @@ Pure unit tests in `src/score.rs` and `src/measure.rs`, failure paths included:
 - all-zero weights return `None`
 - removing a component whose ratio is 1 leaves the index unchanged
 - `stats` on one element, an odd count and an even count
-- `utilisation` with a zero peak returns `None`
 
 ### Verification
 
@@ -806,29 +795,14 @@ the current directory, otherwise `env!("CARGO_MANIFEST_DIR")/reference.json`.
 | `gpu_compute_tflops` | `gpu::gemm` | 25 | TFLOPS |
 | `gpu_bandwidth_gbs` | `gpu::bandwidth` | 10 | GB/s |
 
-Four further values are printed but not scored: `ram_latency_cache_ns`,
-CPU and GPU utilisation, and the all-core scaling figure
-(`cpu_all / cpu_single`, expressed as a percentage of `physical_cores`).
-
-Peak estimates for the utilisation column:
-
-```rust
-/// Estimated f32 FLOPs per cycle per core for the current architecture, used
-/// only for the diagnostic utilisation column.
-fn flops_per_cycle_per_core() -> f64
-```
-
-Return 32 on Apple Silicon (`cfg!(target_os = "macos") && aarch64`), 32 when
-`is_x86_feature_detected!("avx512f")`, 16 when `is_x86_feature_detected!("avx2")`,
-16 on other aarch64 targets, otherwise 8. CPU peak is
-`physical_cores * clock_ghz * flops_per_cycle_per_core()`. GPU peak comes from a
-two-entry table keyed by adapter-name substring; when the adapter is not in the
-table, print `-` rather than a misleading percentage.
+Two further values are printed but not scored: `ram_latency_cache_ns` and the
+all-core scaling figure (`cpu_all / cpu_single`, expressed as a percentage of
+`physical_cores`).
 
 ### Panel format
 
 Match the agreed layout exactly: hardware block, measurement table with
-`min / median / max / spread / utilisation` columns, workload notes line, then
+`min / median / max / spread` columns, workload notes line, then
 the score table with `weight / measured / reference / ratio / weighted`
 columns, followed by baseline description, components-scored count, and the
 index. When a baseline file is missing, print the panel without a score and say
@@ -908,9 +882,8 @@ Rewrite these sections so they describe the code that exists:
 
 - "How It Works": sustained sampling, fixed workloads, thread control via the
   disabled `matrixmultiply` feature, device-resident GPU.
-- "Understanding the Score": the index formula, weights, the baseline file,
-  partial runs, and the distinction between the index and the utilisation
-  column.
+- "Understanding the Score": the index formula, weights, the baseline file and
+  partial runs.
 - "Benchmark Modes": the six test families and what each isolates.
 - "CLI Usage": the new flags and examples, including `--json`,
   `--write-baseline` and comparison against a baseline.

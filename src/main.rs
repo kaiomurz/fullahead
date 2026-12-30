@@ -33,8 +33,6 @@ struct Measurement {
     weight: f64,
     /// True when a lower value is better, as for latency.
     inverted: bool,
-    /// Percentage of estimated peak, when a peak is known.
-    utilisation: Option<f64>,
 }
 
 /// Workload description shown in the panel notes and the JSON document.
@@ -85,17 +83,12 @@ fn main() {
 
         measurements.push(Measurement {
             name: "cpu_single_gflops",
-            utilisation: score::utilisation(single.median, score::cpu_peak_gflops(1, hw.clock_mhz)),
             measured: single,
             weight: 15.0,
             inverted: false,
         });
         measurements.push(Measurement {
             name: "cpu_all_gflops",
-            utilisation: score::utilisation(
-                all.median,
-                score::cpu_peak_gflops(hw.physical_cores, hw.clock_mhz),
-            ),
             measured: all,
             weight: 25.0,
             inverted: false,
@@ -127,28 +120,24 @@ fn main() {
                 ram_buffer_bytes = r.buffer_bytes;
                 measurements.push(Measurement {
                     name: "ram_read_gbs",
-                    utilisation: None,
                     measured: r.read,
                     weight: 10.0,
                     inverted: false,
                 });
                 measurements.push(Measurement {
                     name: "ram_triad_gbs",
-                    utilisation: None,
                     measured: r.triad,
                     weight: 10.0,
                     inverted: false,
                 });
                 measurements.push(Measurement {
                     name: "ram_latency_dram_ns",
-                    utilisation: None,
                     measured: r.latency_dram,
                     weight: 5.0,
                     inverted: true,
                 });
                 measurements.push(Measurement {
                     name: "ram_latency_cache_ns",
-                    utilisation: None,
                     measured: r.latency_cache,
                     weight: 0.0,
                     inverted: false,
@@ -165,23 +154,20 @@ fn main() {
         if let Some(ctx) = gpu_ctx.as_ref() {
             let started = std::time::Instant::now();
             let pb = progress::make_spinner(&mp, "gpu …");
-            let (compute, bandwidth) = benchmark::gpu::run(ctx, args.seed, |s| {
-                pb.set_message(format!("gpu — {s}"))
-            });
+            let (compute, bandwidth) =
+                benchmark::gpu::run(ctx, args.seed, |s| pb.set_message(format!("gpu — {s}")));
             pb.finish_with_message(format!(
                 "gpu — done in {:.3} s",
                 started.elapsed().as_secs_f64()
             ));
             measurements.push(Measurement {
                 name: "gpu_compute_tflops",
-                utilisation: None,
                 measured: compute,
                 weight: 25.0,
                 inverted: false,
             });
             measurements.push(Measurement {
                 name: "gpu_bandwidth_gbs",
-                utilisation: None,
                 measured: bandwidth,
                 weight: 10.0,
                 inverted: false,
@@ -360,14 +346,14 @@ fn metric_name(metric: &measure::Metric) -> &'static str {
     }
 }
 
-/// Print the measurement table with min, median, max, spread and utilisation.
+/// Print the measurement table with min, median, max and spread.
 fn print_measurements(measurements: &[Measurement]) {
     println!("\n=== Measurements ===");
     println!(
-        "  {:<21}  {:<7}  {:>10}  {:>10}  {:>10}  {:>8}  {:>11}",
-        "Component", "unit", "min", "median", "max", "spread", "utilisation"
+        "  {:<21}  {:<7}  {:>10}  {:>10}  {:>10}  {:>8}",
+        "Component", "unit", "min", "median", "max", "spread"
     );
-    println!("  {}", "-".repeat(92));
+    println!("  {}", "-".repeat(76));
 
     for m in measurements {
         let spread = if m.measured.median > 0.0 {
@@ -375,19 +361,14 @@ fn print_measurements(measurements: &[Measurement]) {
         } else {
             0.0
         };
-        let utilisation = match m.utilisation {
-            Some(percent) => format!("{percent:.1}%"),
-            None => "-".to_string(),
-        };
         println!(
-            "  {:<21}  {:<7}  {:>10.3}  {:>10.3}  {:>10.3}  {:>7.1}%  {:>11}",
+            "  {:<21}  {:<7}  {:>10.3}  {:>10.3}  {:>10.3}  {:>7.1}%",
             m.name,
             metric_unit(&m.measured.metric),
             m.measured.min,
             m.measured.median,
             m.measured.max,
-            spread,
-            utilisation
+            spread
         );
     }
 }
@@ -472,12 +453,7 @@ fn print_score(
         let weighted = ratio.powf(component.weight / total);
         println!(
             "  {:<21}  {:>7.0}  {:>10.3}  {:>10.3}  {:>8.3}  {:>9.4}",
-            component.name,
-            component.weight,
-            component.value,
-            component.reference,
-            ratio,
-            weighted
+            component.name, component.weight, component.value, component.reference, ratio, weighted
         );
     }
 
