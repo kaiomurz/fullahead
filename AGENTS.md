@@ -20,8 +20,8 @@ them to a single weighted index, where a machine matching the baseline scores
 - `src/measure.rs` — `Metric`, `Measured`, `stats`, sample helpers.
 - `src/score.rs` — weighted geometric mean index, `Reference` I/O.
 - `reference.json` — committed baseline from the reference machine.
-- `README.md`, `fullahead-benchmark-redesign.md` and `.github/skills/specs/` —
-  design notes; check them against the code, not the reverse.
+- `README.md` and `fullahead-benchmark-redesign.md` — design notes; check them
+  against the code, not the reverse.
 
 ## How the pieces connect
 
