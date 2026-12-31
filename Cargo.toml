@@ -3,8 +3,8 @@ members = ["tools/formula-renderer"]
 
 [package]
 name = "fullahead"
-version = "0.1.0"
-edition = "2024"
+version = "1.0.0"
+edition = "2026"
 description = "Full system performance monitor — CPU, GPU, RAM"
 license = "MIT"
 
