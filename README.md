@@ -288,12 +288,40 @@ is `true` when no baseline is available.
 
 ## Building & Installing
 
+### Homebrew (macOS and Linux)
+
+On macOS arm64 and Linux x86_64 or arm64, install the prebuilt binary with Homebrew:
+
+```bash
+brew install kaiomurz/tap/fullahead
+fullahead --help
+```
+
+The Homebrew formula downloads the release asset for your platform, so no Rust
+toolchain is needed.
+
+### Cargo
+
+On Windows, and on every platform the Homebrew formula does not cover, install with
+Cargo:
+
+```bash
+cargo install fullahead
+fullahead --help
+```
+
+`cargo install fullahead` is the installation method for every platform the
+Homebrew formula does not cover, including Windows and macOS x86_64 (Intel).
+Intel macOS has no Homebrew formula asset.
+
+### Building from source
+
 **Prerequisites:** Rust toolchain (1.75+), a working GPU driver (Vulkan, Metal,
 or DX12 for GPU modes — CPU and RAM modes work without a GPU).
 
 ```bash
 # Clone and build
-git clone https://github.com/you/fullahead
+git clone https://github.com/kaiomurz/fullahead
 cd fullahead
 cargo build --release
 

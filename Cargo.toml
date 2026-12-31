@@ -1,3 +1,6 @@
+[workspace]
+members = ["tools/formula-renderer"]
+
 [package]
 name = "fullahead"
 version = "0.1.0"
