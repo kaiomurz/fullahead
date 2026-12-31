@@ -9,8 +9,10 @@ permissions:
   contents: read
 
 jobs:
-  release:
+  prepare:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -27,12 +29,146 @@ jobs:
       - name: Check formatting
         run: cargo fmt --check
       - name: Run Clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Run tests
-        run: cargo test
+        run: cargo test --workspace
       - name: Build release
         run: cargo build --release
+      - name: Ensure GitHub Release exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
+          fi
+
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-15
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-22.04-arm
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build release binary
+        run: cargo build --release --target "${{ matrix.target }}"
+      - name: Package release archive
+        run: |
+          archive="fullahead-${GITHUB_REF_NAME}-${{ matrix.target }}.tar.gz"
+          tar -czf "$archive" -C "target/${{ matrix.target }}/release" fullahead
+      - name: Upload release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          archive="fullahead-${GITHUB_REF_NAME}-${{ matrix.target }}.tar.gz"
+          gh release upload "$GITHUB_REF_NAME" "$archive"
+
+  windows:
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Compile release binary on Windows
+        run: cargo build --release
+
+  formula:
+    needs: build
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Download release assets and assemble metadata
+        run: |
+          set -euo pipefail
+          base_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}"
+          for target in aarch64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
+            archive="fullahead-${GITHUB_REF_NAME}-${target}.tar.gz"
+            curl -fsSL -o "$archive" "${base_url}/${archive}"
+          done
+          sha_for() {
+            shasum -a 256 "$1" | awk '{print $1}'
+          }
+          mac_archive="fullahead-${GITHUB_REF_NAME}-aarch64-apple-darwin.tar.gz"
+          linux_x86_archive="fullahead-${GITHUB_REF_NAME}-x86_64-unknown-linux-gnu.tar.gz"
+          linux_arm_archive="fullahead-${GITHUB_REF_NAME}-aarch64-unknown-linux-gnu.tar.gz"
+          jq -n \
+            --arg version "${GITHUB_REF_NAME#v}" \
+            --arg mac_url "${base_url}/${mac_archive}" \
+            --arg mac_sha "$(sha_for "$mac_archive")" \
+            --arg linux_x86_url "${base_url}/${linux_x86_archive}" \
+            --arg linux_x86_sha "$(sha_for "$linux_x86_archive")" \
+            --arg linux_arm_url "${base_url}/${linux_arm_archive}" \
+            --arg linux_arm_sha "$(sha_for "$linux_arm_archive")" \
+            '{
+              version: $version,
+              assets: [
+                {target: "aarch64-apple-darwin", url: $mac_url, sha256: $mac_sha},
+                {target: "x86_64-unknown-linux-gnu", url: $linux_x86_url, sha256: $linux_x86_sha},
+                {target: "aarch64-unknown-linux-gnu", url: $linux_arm_url, sha256: $linux_arm_sha}
+              ]
+            }' > metadata.json
+      - name: Render formula
+        run: cargo run --release -p fullahead-formula-renderer -- --metadata metadata.json --output fullahead.rb
+      - name: Assert rendered version equals tag
+        run: |
+          if ! grep -q -- "/download/${GITHUB_REF_NAME}/" fullahead.rb; then
+            echo "Rendered formula does not use release tag '${GITHUB_REF_NAME}'" >&2
+            exit 1
+          fi
+      - name: Validate formula syntax
+        run: ruby -c fullahead.rb
+      - name: Set up temporary tap for formula linting
+        run: |
+          brew tap-new kaiomurz/tap --no-git
+          brew trust kaiomurz/tap
+          tap_dir="$(brew --repository)/Library/Taps/kaiomurz/homebrew-tap"
+          mkdir -p "$tap_dir/Formula"
+          cp fullahead.rb "$tap_dir/Formula/fullahead.rb"
+      - name: Audit formula
+        run: brew audit --strict --formula kaiomurz/tap/fullahead
+      - name: Style formula
+        run: brew style --formula kaiomurz/tap/fullahead
+      - name: Upload rendered formula
+        uses: actions/upload-artifact@v4
+        with:
+          name: fullahead-formula
+          path: fullahead.rb
+
+  publish:
+    needs: [build, windows, formula]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
       - name: Publish to crates.io
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: cargo publish
+
+  tap:
+    needs: publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download rendered formula
+        uses: actions/download-artifact@v4
+        with:
+          name: fullahead-formula
+          path: rendered-formula
+      - name: Update Homebrew tap
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: scripts/update-tap.sh rendered-formula/fullahead.rb https://github.com/kaiomurz/homebrew-tap.git

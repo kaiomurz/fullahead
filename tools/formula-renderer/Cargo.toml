@@ -1,0 +1,10 @@
+[package]
+name = "fullahead-formula-renderer"
+version = "0.1.0"
+edition = "2024"
+description = "Render the Homebrew formula for fullahead releases"
+license = "MIT"
+publish = false
+
+[dependencies]
+serde_json = "1"

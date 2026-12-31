@@ -20,6 +20,10 @@ them to a single weighted index, where a machine matching the baseline scores
 - `src/measure.rs` — `Metric`, `Measured`, `stats`, sample helpers.
 - `src/score.rs` — weighted geometric mean index, `Reference` I/O.
 - `reference.json` — committed baseline from the reference machine.
+- `tools/formula-renderer/` — workspace member with the pure Homebrew formula
+  renderer and its thin CLI.
+- `scripts/update-tap.sh` — commits the rendered formula to the Homebrew tap.
+- `RELEASING.md` — release preconditions and ordered release checklist.
 - `README.md` and `fullahead-benchmark-redesign.md` — design notes; check them
   against the code, not the reverse.
 
@@ -58,7 +62,8 @@ the median of every positive-weight component and exits.
 
 ## Build and verification
 
-Run `cargo fmt --check`, `cargo clippy --all-targets`, `cargo test` and
-`cargo build --release` for code changes. Benchmark numbers vary with machine
-load; do not run full benchmarks to verify a refactoring. Do not change
-`reference.json` unless the task asks to recapture the baseline.
+Run `cargo fmt --check`, `cargo clippy --workspace --all-targets`,
+`cargo test --workspace` and `cargo build --release` for code changes. Benchmark
+numbers vary with machine load; do not run full benchmarks to verify a
+refactoring. Do not change `reference.json` unless the task asks to recapture the
+baseline.
