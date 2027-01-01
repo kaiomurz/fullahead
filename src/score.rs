@@ -1,5 +1,8 @@
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// Committed default baseline compiled into the binary at build time.
+const EMBEDDED_REFERENCE: &str = include_str!("../reference.json");
 
 /// One scored component: a measured value normalised against a baseline.
 pub struct Component {
@@ -49,12 +52,63 @@ pub struct Reference {
     pub components: BTreeMap<String, f64>,
 }
 
-/// Read and parse a baseline file, mapping errors to readable strings.
-pub fn load_reference(path: &Path) -> Result<Reference, String> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|e| format!("cannot read baseline {}: {e}", path.display()))?;
-    serde_json::from_str(&text)
-        .map_err(|e| format!("cannot parse baseline {}: {e}", path.display()))
+/// Where the baseline used for scoring comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BaselineSource {
+    /// A baseline file at the given path.
+    File(PathBuf),
+    /// The committed `reference.json` compiled into the binary.
+    Embedded,
+}
+
+impl BaselineSource {
+    /// Label for the baseline source shown in the text panel.
+    ///
+    /// Returns the path display for file sources and
+    /// `embedded reference.json` for the embedded source.
+    pub fn label(&self) -> String {
+        match self {
+            BaselineSource::File(path) => path.display().to_string(),
+            BaselineSource::Embedded => "embedded reference.json".to_string(),
+        }
+    }
+}
+
+/// Choose the baseline source without reading any file.
+///
+/// `explicit` is the `--baseline` argument and `local_exists` reports whether
+/// `reference.json` exists in the working directory. Precedence is explicit
+/// path, then local file, then the embedded baseline. The selected source is
+/// kept even if its file later fails to read or parse.
+pub fn baseline_source(explicit: Option<&Path>, local_exists: bool) -> BaselineSource {
+    if let Some(path) = explicit {
+        BaselineSource::File(path.to_path_buf())
+    } else if local_exists {
+        BaselineSource::File(PathBuf::from("reference.json"))
+    } else {
+        BaselineSource::Embedded
+    }
+}
+
+/// Parse baseline JSON text, naming `label` in any error.
+pub fn parse_reference(text: &str, label: &str) -> Result<Reference, String> {
+    serde_json::from_str(text).map_err(|e| format!("cannot parse baseline {label}: {e}"))
+}
+
+/// Load and parse the baseline selected by `source`.
+///
+/// Reads the file for `File` sources or uses the embedded text for `Embedded`.
+/// Returns a readable error when the file cannot be read or the JSON is
+/// invalid; it never retries another source.
+pub fn load_baseline(source: &BaselineSource) -> Result<Reference, String> {
+    match source {
+        BaselineSource::File(path) => {
+            let text = std::fs::read_to_string(path)
+                .map_err(|e| format!("cannot read baseline {}: {e}", path.display()))?;
+            parse_reference(&text, &path.display().to_string())
+        }
+        BaselineSource::Embedded => parse_reference(EMBEDDED_REFERENCE, &source.label()),
+    }
 }
 
 /// Serialise a baseline to `path` with two-space indentation.
@@ -189,6 +243,77 @@ mod tests {
         assert!(
             (without - with).abs() < 1e-9,
             "with {with}, without {without}"
+        );
+    }
+
+    #[test]
+    fn explicit_baseline_overrides_local_and_embedded() {
+        let source = baseline_source(Some(Path::new("custom.json")), true);
+        assert_eq!(source, BaselineSource::File(PathBuf::from("custom.json")));
+    }
+
+    #[test]
+    fn local_reference_overrides_embedded() {
+        let source = baseline_source(None, true);
+        assert_eq!(
+            source,
+            BaselineSource::File(PathBuf::from("reference.json"))
+        );
+    }
+
+    #[test]
+    fn embedded_baseline_is_selected_when_neither_exists() {
+        let source = baseline_source(None, false);
+        assert_eq!(source, BaselineSource::Embedded);
+    }
+
+    #[test]
+    fn embedded_source_label_is_explicit() {
+        assert_eq!(BaselineSource::Embedded.label(), "embedded reference.json");
+    }
+
+    #[test]
+    fn file_source_label_is_the_path_display() {
+        let path = Path::new("some/dir/reference.json");
+        assert_eq!(
+            BaselineSource::File(path.to_path_buf()).label(),
+            path.display().to_string()
+        );
+    }
+
+    #[test]
+    fn embedded_baseline_parses_and_matches_committed_file() {
+        let embedded =
+            load_baseline(&BaselineSource::Embedded).expect("embedded baseline must parse");
+        let committed_text =
+            std::fs::read_to_string("reference.json").expect("committed reference.json must exist");
+        let committed = parse_reference(&committed_text, "reference.json")
+            .expect("committed reference.json must parse");
+
+        assert_eq!(embedded.hardware, committed.hardware);
+        assert_eq!(embedded.components, committed.components);
+    }
+
+    #[test]
+    fn malformed_json_error_names_the_label() {
+        let Err(error) = parse_reference("{ not json", "bad.json") else {
+            panic!("malformed JSON must fail");
+        };
+        assert!(
+            error.starts_with("cannot parse baseline bad.json:"),
+            "error was {error}"
+        );
+    }
+
+    #[test]
+    fn unreadable_file_source_reports_read_error() {
+        let source = BaselineSource::File(PathBuf::from("no-such-baseline-file.json"));
+        let Err(error) = load_baseline(&source) else {
+            panic!("missing baseline file must fail");
+        };
+        assert!(
+            error.starts_with("cannot read baseline no-such-baseline-file.json:"),
+            "error was {error}"
         );
     }
 }
