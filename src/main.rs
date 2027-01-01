@@ -441,11 +441,8 @@ fn print_score(
         );
     }
 
-    if let Some(baseline) = baseline {
-        println!("\n  Baseline   : {} ({label})", baseline.hardware);
-    }
     println!(
-        "  Scored     : {} of {} components{}",
+        "\n  Scored     : {} of {} components{}",
         components.len(),
         TOTAL_COMPONENTS,
         if components.len() < TOTAL_COMPONENTS {
@@ -454,7 +451,10 @@ fn print_score(
             ""
         }
     );
-    println!("  Index      : {index:.1}");
+    if let Some(baseline) = baseline {
+        println!("  Baseline   : {}", baseline.hardware);
+    }
+    println!("  Index      : {index:.1} (baseline = 1000)");
 }
 
 // ──────────────────────────── JSON document ────────────────────────────────
