@@ -219,11 +219,15 @@ fn main() {
 
     // ── Score against the baseline, if one is available ─────────────────────
 
-    let path = baseline_path(&args.baseline);
-    let (baseline, baseline_error) = match score::load_reference(&path) {
+    let source = score::baseline_source(
+        args.baseline.as_deref(),
+        Path::new("reference.json").exists(),
+    );
+    let (baseline, baseline_error) = match score::load_baseline(&source) {
         Ok(reference) => (Some(reference), None),
         Err(reason) => (None, Some(reason)),
     };
+    let source_label = source.label();
 
     let components = build_components(&measurements, baseline.as_ref());
     let index = score::index(&components);
@@ -248,7 +252,7 @@ fn main() {
         print_score(
             &components,
             index,
-            &path,
+            &source_label,
             baseline.as_ref(),
             baseline_error.as_deref(),
         );
@@ -299,21 +303,6 @@ fn build_components(
                 })
         })
         .collect()
-}
-
-/// Path the run scores against: `explicit` when given, otherwise a
-/// `reference.json` beside the working directory, otherwise the one bundled
-/// with the crate.
-fn baseline_path(explicit: &Option<PathBuf>) -> PathBuf {
-    if let Some(path) = explicit {
-        return path.clone();
-    }
-    let local = PathBuf::from("reference.json");
-    if local.exists() {
-        local
-    } else {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("reference.json")
-    }
 }
 
 /// Path `--write-baseline` captures to: `explicit` when given, otherwise
@@ -415,7 +404,7 @@ fn print_workload(workload: &Workload) {
 fn print_score(
     components: &[score::Component],
     index: Option<f64>,
-    path: &Path,
+    label: &str,
     baseline: Option<&score::Reference>,
     error: Option<&str>,
 ) {
@@ -424,10 +413,7 @@ fn print_score(
     let Some(index) = index else {
         match error {
             Some(reason) => println!("  {reason}"),
-            None => println!(
-                "  No scored component matched the baseline at {}.",
-                path.display()
-            ),
+            None => println!("  No scored component matched the baseline at {label}."),
         }
         println!("  Run with --write-baseline to capture a baseline for this machine.");
         return;
@@ -456,11 +442,7 @@ fn print_score(
     }
 
     if let Some(baseline) = baseline {
-        println!(
-            "\n  Baseline   : {} ({})",
-            baseline.hardware,
-            path.display()
-        );
+        println!("\n  Baseline   : {} ({label})", baseline.hardware);
     }
     println!(
         "  Scored     : {} of {} components{}",
